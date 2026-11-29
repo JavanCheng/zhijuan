@@ -157,6 +157,8 @@ export interface ExamDetailTeacher extends ExamSummary {
   questions: QuestionTeacher[];
   sections: QuestionSection[];
   submissionCount: number;
+  /** 从试卷库复用的来源；草稿导入后也会自动沉淀为试卷资产 */
+  paper: PaperLink | null;
 }
 
 export interface ImportIssue {
@@ -581,4 +583,87 @@ export interface BatchTeacherResult {
   affected: number;
   deleted: number;
   purgedExams: number;
+}
+
+/* ── 试卷资产 ─────────────────────────────────────────── */
+
+export type PaperStatus = 'active' | 'archived';
+
+export interface PaperLink {
+  id: number;
+  title: string;
+  version: number;
+}
+
+export interface PaperListItem {
+  id: number;
+  title: string;
+  subject: string;
+  grade: string;
+  description: string;
+  tags: string[];
+  status: PaperStatus;
+  currentVersion: number;
+  questionCount: number;
+  totalScore: number;
+  versionCount: number;
+  usageCount: number;
+  studentCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaperVersionMeta {
+  id: number;
+  version: number;
+  note: string;
+  questionCount: number;
+  totalScore: number;
+  createdAt: string;
+}
+
+export interface PaperUsageItem {
+  examId: number;
+  examTitle: string;
+  examStatus: ExamStatus;
+  version: number;
+  studentCount: number;
+  createdAt: string;
+}
+
+export interface PaperDetail extends PaperListItem {
+  questions: QuestionTeacher[];
+  sections: QuestionSection[];
+  versions: PaperVersionMeta[];
+  usages: PaperUsageItem[];
+}
+
+/* ── 教学资源 ─────────────────────────────────────────── */
+
+export type ResourceCategory = 'exam' | 'roster' | 'sample' | 'other';
+
+export interface TeachingResource {
+  id: number;
+  title: string;
+  category: ResourceCategory;
+  description: string;
+  fileName: string;
+  fileExt: string;
+  mimeType: string;
+  sizeBytes: number;
+  builtin: boolean;
+  downloadCount: number;
+  isActive: boolean;
+  uploaderName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResourceOverview {
+  resources: TeachingResource[];
+  total: number;
+  totalDownloads: number;
+  builtinCount: number;
+  uploadCount: number;
 }

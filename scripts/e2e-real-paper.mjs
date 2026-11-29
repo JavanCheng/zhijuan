@@ -104,6 +104,19 @@ try {
   check('含人工评分空', detail.questions.some((q) => q.answer?.manualBlanks?.some(Boolean)));
   check('编程题需人工', detail.questions.some((q) => q.type === 'code' && q.needsManual));
 
+  console.log('\n▶ 试卷资产');
+  const paperList = await call('GET', '/teacher/papers');
+  check('导入自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
+  const paperId = paperList.papers[0]?.id;
+  check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
+  const asset = await call('GET', `/teacher/papers/${paperId}`);
+  check('资产保留参考答案', asset.questions.length === 32 && asset.questions.some((q) => q.answer != null));
+  const copyResult = await call('POST', `/teacher/papers/${paperId}/exams`, { title: '从试卷资产复制', durationMin: 45 });
+  const copyDetail = await call('GET', `/teacher/exams/${copyResult.examId}`);
+  check('从试卷资产新建考试并固定版本', copyDetail.questions.length === 32 && copyDetail.paper?.version === 1);
+  const assetAfter = await call('GET', `/teacher/papers/${paperId}`);
+  check('资产使用记录包含两场考试', assetAfter.usageCount === 2, `usage=${assetAfter.usageCount}`);
+
   // 回归：模板格式（【题型】）仍然可用
   const legacyExam = await call('POST', '/teacher/exams', { title: '模板格式回归' });
   const legacy = await call('POST', `/teacher/exams/${legacyExam.id}/import`, { sample: true });

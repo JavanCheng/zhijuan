@@ -311,6 +311,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       if (teacher.examCount > 0) {
         throw new HttpError(409, `该教师名下有 ${teacher.examCount} 场考试，不能删除账号。请停用账号以保留考试与成绩。`);
       }
+      const paperCount = get<{ c: number }>('SELECT COUNT(*) AS c FROM papers WHERE teacher_id = ?', teacherId)?.c ?? 0;
+      if (paperCount > 0) {
+        throw new HttpError(409, `该教师名下还有 ${paperCount} 份试卷资产，不能删除账号。请先在试卷库归档/删除资产，或停用账号。`);
+      }
+      // 资源是教师共享材料；删除账号时保留资源，只解除上传者关联。
+      run('UPDATE teaching_resources SET uploader_id = NULL WHERE uploader_id = ?', teacherId);
       run("DELETE FROM users WHERE id = ? AND role = 'teacher'", teacherId);
       audit(admin.id, 'user', teacherId, 'delete_teacher', { name: teacher.name }, null);
       return { ok: true, deleted: true, purgedExams: 0 } satisfies DeleteTeacherResult;

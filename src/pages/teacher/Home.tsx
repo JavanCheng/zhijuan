@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, App as AntApp, Button, Card, Form, Input, InputNumber, Modal, Segmented, Skeleton } from 'antd';
-import { DownloadOutlined, FileTextOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { FileTextOutlined, FolderOpenOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { api, del, post } from '../../api';
 import type { ExamSummary, ExamListItemTeacher } from '../../../shared/types';
 import { formatDate, scoreText } from '../../format';
@@ -153,7 +153,7 @@ export function TeacherHome() {
       ) : exams === null ? <Skeleton active paragraph={{ rows: 6 }} /> : exams.length === 0 ? (
         <Card><EmptyState icon={<FileTextOutlined />} title="还没有考试"
           description="创建考试后导入 Word 试卷，再选择发放范围。"
-          action={<Button icon={<DownloadOutlined />} href="/api/template.docx" download>下载题目模板</Button>} /></Card>
+          action={<Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=exam')}>在资源中心查看模板</Button>} /></Card>
       ) : visible.length === 0 ? (
         <Card><EmptyState title="没有匹配的考试" description="试试其他标题或考试状态。"
           action={<Button onClick={() => { const next = new URLSearchParams(params); next.delete('status'); next.delete('q'); setParams(next, { replace: true }); }}>清除筛选</Button>} /></Card>

@@ -9,6 +9,7 @@ import { sanitize, stripTags } from '../import/html.ts';
 import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
 import { examLifecycle, queueSubmission, reviewRequired, snapshotAudience } from '../exam-lifecycle.ts';
+import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import type { ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
 const QUESTION_TYPES = ['single', 'multiple', 'truefalse', 'fill', 'short', 'code'] as const;
@@ -71,6 +72,7 @@ function examDetail(exam: ExamRow): ExamDetailTeacher {
     questions: questions.map((q) => toQuestionTeacher(q, cases.get(q.id) ?? [])),
     sections: loadSections(exam.sections_json),
     submissionCount,
+    paper: paperLinkForExam(exam.id),
     ...examLifecycle(exam),
   };
 }
@@ -86,16 +88,6 @@ function recomputeSubmissionFinal(submissionId: number): number {
 }
 
 export async function teacherRoutes(app: FastifyInstance): Promise<void> {
-  // 模板下载（不鉴权，方便教师直接获取）
-  app.get('/template.docx', async (_req, reply) => {
-    const file = path.join(ROOT, 'templates', '题目模板.docx');
-    if (!fs.existsSync(file)) throw new HttpError(404, '模板文件不存在');
-    return reply
-      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      .header('Content-Disposition', 'attachment; filename="zhijuan-template.docx"')
-      .send(fs.readFileSync(file));
-  });
-
   app.get('/teacher/exams', async (req) => {
     const user = requireTeacher(req);
     const rows = all<ExamRow & { total_score: number; question_count: number }>(
@@ -267,6 +259,8 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
           );
         });
       });
+      // 每次确认导入都把试卷沉淀为可长期维护的资产；已有来源资产时追加版本。
+      capturePaperFromExam(user.id, exam.id, { note: '从 Word 导入' });
     });
 
     return examDetail(get<ExamRow>('SELECT * FROM exams WHERE id = ?', exam.id)!);

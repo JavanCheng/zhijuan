@@ -3,9 +3,10 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { App as AntApp, Avatar, Dropdown, Layout } from 'antd';
 import {
   BarChartOutlined,
+  BookOutlined,
   DashboardOutlined,
   CloseOutlined,
-  DownloadOutlined,
+  FolderOpenOutlined,
   LockOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -29,6 +30,8 @@ import { TeacherExam } from './pages/teacher/ExamDetail';
 import { TeacherGrading } from './pages/teacher/Grading';
 import { TeacherSubmission } from './pages/teacher/Submission';
 import { TeacherClasses } from './pages/teacher/Classes';
+import { TeacherPapers } from './pages/teacher/Papers';
+import { TeacherResources } from './pages/teacher/Resources';
 import { StudentHome } from './pages/student/Home';
 import { StudentExam } from './pages/student/Exam';
 import { StudentResult } from './pages/student/Result';
@@ -43,13 +46,17 @@ function RouteLoading() {
 
 const TEACHER_NAV = [
   { to: '/teacher', end: true, label: '考试管理', icon: <DashboardOutlined /> },
+  { to: '/teacher/papers', end: false, label: '试卷库', icon: <BookOutlined /> },
   { to: '/teacher/analytics', end: false, label: '学情看板', icon: <BarChartOutlined /> },
   { to: '/teacher/classes', end: false, label: '班级管理', icon: <TeamOutlined /> },
+  { to: '/teacher/resources', end: false, label: '教学资源', icon: <FolderOpenOutlined /> },
 ];
 
 function teacherSection(pathname: string): string {
+  if (pathname.startsWith('/teacher/papers')) return '试卷库';
   if (pathname.startsWith('/teacher/analytics')) return '学情看板';
   if (pathname.startsWith('/teacher/classes')) return '班级管理';
+  if (pathname.startsWith('/teacher/resources')) return '教学资源';
   if (/^\/teacher\/exam\/\d+\/grading/.test(pathname)) return '批改与出分';
   if (/^\/teacher\/exam\/\d+/.test(pathname)) return '试卷详情';
   if (/^\/teacher\/submission\/\d+/.test(pathname)) return '单份批改';
@@ -160,7 +167,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
           <div className="sider-section-label">{admin ? '系统管理' : '教学工作台'}</div>
           <nav className="sider-nav" aria-label="主要导航">
             {navigation.map((item) => {
-              const onTeacherExam = item.to === '/teacher' && section !== '学情看板' && section !== '班级管理';
+              const onTeacherExam = item.to === '/teacher' && !['试卷库', '学情看板', '班级管理', '教学资源'].includes(section);
               return (
                 <UiTooltip key={item.to} title={!mobile && collapsed ? item.label : null} placement="right">
                   <NavLink to={item.to} end={item.end} aria-label={item.label} onClick={closeOverlay}
@@ -173,19 +180,8 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
               );
             })}
           </nav>
-          {!admin ? <>
-            <div className="sider-section-label">教学资源</div>
-            <nav className="sider-nav" aria-label="教学资源">
-              <UiTooltip title={!mobile && collapsed ? '下载题目模板' : null} placement="right">
-                <a className="sider-nav-item" href="/api/template.docx" aria-label="下载题目模板" download>
-                  <span className="sider-nav-icon" aria-hidden="true"><DownloadOutlined /></span>
-                  <span className="sider-nav-label">下载题目模板</span>
-                </a>
-              </UiTooltip>
-            </nav>
-          </> : null}
           <div className="flex-1" />
-          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.4 · 管理员工作台' : 'v0.3 · 局域网版'}</div></div>
+          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.5 · 管理员工作台' : 'v0.5 · 局域网版'}</div></div>
         </div>
       </aside>
       <Layout className="app-main" inert={overlayOpen}>
@@ -288,6 +284,8 @@ export function App() {
           </Suspense>
         } />
         <Route path="classes" element={<TeacherClasses />} />
+        <Route path="papers" element={<TeacherPapers />} />
+        <Route path="resources" element={<TeacherResources />} />
         <Route path="exam/:id" element={<TeacherExam />} />
         <Route path="exam/:id/grading" element={<TeacherGrading />} />
         <Route path="submission/:id" element={<TeacherSubmission />} />

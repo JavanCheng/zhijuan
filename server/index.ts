@@ -14,10 +14,14 @@ import { teacherRoutes } from './routes/teacher.ts';
 import { studentRoutes } from './routes/student.ts';
 import { analyticsRoutes } from './routes/analytics.ts';
 import { classRoutes } from './routes/classes.ts';
+import { paperRoutes } from './routes/papers.ts';
+import { resourceRoutes } from './routes/resources.ts';
 import { startGradingWorker } from './grading/worker.ts';
 import { runtimeStatus } from './runner/run.ts';
+import { seedTeachingResources } from './resources.ts';
 
 seed();
+seedTeachingResources();
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -50,6 +54,8 @@ await app.register(adminRoutes, { prefix: '/api' });
 await app.register(teacherRoutes, { prefix: '/api' });
 await app.register(analyticsRoutes, { prefix: '/api' });
 await app.register(classRoutes, { prefix: '/api' });
+await app.register(paperRoutes, { prefix: '/api' });
+await app.register(resourceRoutes, { prefix: '/api' });
 await app.register(studentRoutes, { prefix: '/api' });
 
 app.get('/api/health', async () => ({
@@ -94,5 +100,5 @@ for (const url of lanUrls) console.log(`  局域网访问 ${url}`);
 console.log(`  数据文件   ${path.join(DATA_DIR, 'app.db')}`);
 console.log(`  代码运行时 ${runtime.python ? `Python ✓ (${runtime.pythonSource})` : '未配置 Python（代码题将无法评测）'}`);
 console.log('  管理员     admin / yby19980523（教师账号由管理员在后台创建）');
-console.log('  学生账号   s01 ~ s36 / 123456（学生用姓名 + 学号登录）');
+console.log('  学生账号   由教师导入名册后，学生用姓名 + 学号登录');
 console.log('');

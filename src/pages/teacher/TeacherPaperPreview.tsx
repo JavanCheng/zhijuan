@@ -1,12 +1,22 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeftOutlined, CheckOutlined, ClockCircleOutlined, EyeOutlined, FileTextOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import type { ExamDetailTeacher, QuestionSection, QuestionTeacher } from '../../../shared/types';
+import type { ExamStatus, QuestionSection, QuestionTeacher } from '../../../shared/types';
 import { scoreText, typeLabel } from '../../format';
 import './teacher-paper-preview.css';
 
+export interface PreviewPaper {
+  title: string;
+  description: string;
+  status?: ExamStatus;
+  questions: QuestionTeacher[];
+  sections: QuestionSection[];
+  totalScore: number;
+  durationMin?: number;
+}
+
 interface TeacherPaperPreviewProps {
-  exam: ExamDetailTeacher;
+  exam: PreviewPaper;
   onBack?: () => void;
   draft?: boolean;
 }
@@ -142,7 +152,7 @@ function AnswerPreview({ question }: { question: QuestionTeacher }) {
   return reference ? <div className="teacher-paper-reference-text">{reference}</div> : <NoReference>{question.needsManual ? '未提供参考答案 · 由教师人工评分' : undefined}</NoReference>;
 }
 
-export function TeacherPaperPreview({ exam, onBack, draft = exam.status === 'draft' }: TeacherPaperPreviewProps) {
+export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam.status === 'draft' }: TeacherPaperPreviewProps) {
   const groups = useMemo(() => groupQuestions(exam.questions, exam.sections), [exam.questions, exam.sections]);
   const questionCount = exam.questions.length;
   const missingCount = exam.questions.filter((question) => !hasReference(question)).length;
@@ -168,7 +178,7 @@ export function TeacherPaperPreview({ exam, onBack, draft = exam.status === 'dra
           {exam.description && <p className="teacher-paper-description">{exam.description}</p>}
           <div className="teacher-paper-meta">
             <span><FileTextOutlined aria-hidden="true" /> {questionCount} 题 · 满分 {scoreText(exam.totalScore)} 分</span>
-            <span><ClockCircleOutlined aria-hidden="true" /> {exam.durationMin} 分钟</span>
+            {exam.durationMin ? <span><ClockCircleOutlined aria-hidden="true" /> {exam.durationMin} 分钟</span> : null}
           </div>
         </div>
         <div className="teacher-paper-reference-banner"><CheckOutlined aria-hidden="true" /><div><strong>教师核对版</strong><p>按学生答题样式展示，已填入参考答案。此预览不记录作答。</p></div></div>

@@ -132,9 +132,70 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL
 );
 
+/* ── 试卷资产：试卷与考试解耦，考试只是试卷的一次使用 ───────────── */
+CREATE TABLE IF NOT EXISTS papers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  teacher_id INTEGER NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  grade TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  current_version INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS paper_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  content_json TEXT NOT NULL,
+  content_hash TEXT NOT NULL DEFAULT '',
+  question_count INTEGER NOT NULL DEFAULT 0,
+  total_score REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (paper_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS paper_usages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+  paper_version_id INTEGER NOT NULL REFERENCES paper_versions(id) ON DELETE CASCADE,
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  teacher_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE (exam_id)
+);
+
+/* ── 教学资源：模板、样例和教师上传的共享材料 ─────────────────── */
+CREATE TABLE IF NOT EXISTS teaching_resources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'other',
+  description TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  storage_kind TEXT NOT NULL DEFAULT 'upload' CHECK (storage_kind IN ('builtin', 'upload')),
+  builtin_key TEXT,
+  storage_name TEXT,
+  uploader_id INTEGER REFERENCES users(id),
+  download_count INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_questions_exam ON questions(exam_id, seq);
 CREATE INDEX IF NOT EXISTS idx_answers_submission ON answers(submission_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_exam ON submissions(exam_id);
+CREATE INDEX IF NOT EXISTS idx_papers_teacher ON papers(teacher_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_paper_versions_paper ON paper_versions(paper_id, version);
+CREATE INDEX IF NOT EXISTS idx_paper_usages_paper ON paper_usages(paper_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_resources_builtin ON teaching_resources(builtin_key) WHERE builtin_key IS NOT NULL;
 `);
 
 type Param = string | number | null;
@@ -176,19 +237,18 @@ export function tx<T>(fn: () => T): T {
 
 export const nowIso = () => new Date().toISOString();
 
-const STUDENT_NAMES = [
+/**
+ * 仅用于识别并清理旧版本自动灌入的演示数据。
+ * 新版本不再写入任何演示班级或学生：名册只来自教师导入。
+ */
+const DEMO_CLASS_NAMES = ['高一(1)班', '高一(2)班', '高一(3)班'];
+const DEMO_STUDENT_NAMES = [
   '李子涵', '王梓萱', '张浩宇', '刘欣怡', '陈思远', '杨雨桐',
   '赵明轩', '黄语晨', '周书航', '吴静怡', '徐嘉懿', '孙铭泽',
   '马若彤', '朱一诺', '胡佳琪', '郭子墨', '何雨欣', '高梓豪',
   '林诗涵', '罗逸辰', '郑清越', '谢子涵', '韩思齐', '曹嘉宁',
   '许文博', '邓雅雯', '冯绍辉', '曾令仪', '彭宇轩', '蒋雨薇',
   '蔡子昂', '潘安琪', '田睿哲', '董欣妍', '苏浩然', '卢佳怡',
-];
-
-export const CLASS_SEEDS = [
-  { name: '高一(1)班', grade: '高一', sortOrder: 1 },
-  { name: '高一(2)班', grade: '高一', sortOrder: 2 },
-  { name: '高一(3)班', grade: '高一', sortOrder: 3 },
 ];
 
 /** 老库升级：补齐后来新增的列（SQLite 不支持 ADD COLUMN IF NOT EXISTS）。 */
@@ -199,7 +259,8 @@ function ensureColumn(table: string, column: string, definition: string): void {
   }
 }
 
-function ensureClasses(): { id: number; name: string }[] {
+/** 只准备班级/名册相关的列与索引，绝不自动创建班级或学生。 */
+function ensureRosterSchema(): void {
   ensureColumn('users', 'class_id', 'class_id INTEGER REFERENCES classes(id)');
   ensureColumn('users', 'is_active', 'is_active INTEGER NOT NULL DEFAULT 1');
   db.exec('CREATE INDEX IF NOT EXISTS idx_users_class ON users(class_id)');
@@ -229,34 +290,6 @@ function ensureClasses(): { id: number; name: string }[] {
   } else {
     console.warn(`[db] 教师手机号重复，暂未创建唯一索引：${phoneDuplicate.phone}`);
   }
-
-  const ts = nowIso();
-  const existing = get<{ c: number }>('SELECT COUNT(*) AS c FROM classes')?.c ?? 0;
-  if (existing === 0) {
-    for (const item of CLASS_SEEDS) {
-      run(
-        'INSERT OR IGNORE INTO classes (name, grade, sort_order, created_at) VALUES (?, ?, ?, ?)',
-        item.name,
-        item.grade,
-        item.sortOrder,
-        ts,
-      );
-    }
-  }
-  return all<{ id: number; name: string }>('SELECT id, name FROM classes ORDER BY sort_order, id');
-}
-
-/** 为还没有班级的学生按人数均匀分班（兼容已经存在的单班数据）。 */
-function assignMissingClassIds(): void {
-  const classes = ensureClasses();
-  if (!classes.length) return;
-  const students = all<{ id: number }>(
-    "SELECT id FROM users WHERE role = 'student' AND class_id IS NULL ORDER BY student_no IS NULL, student_no, id",
-  );
-  students.forEach((student, index) => {
-    const classId = classes[Math.min(classes.length - 1, Math.floor((index * classes.length) / students.length))].id;
-    run('UPDATE users SET class_id = ? WHERE id = ?', classId, student.id);
-  });
 }
 
 /** 默认管理员账号。管理员与教师是两个独立角色，管理员不参与出卷/阅卷。 */
@@ -372,34 +405,41 @@ export function ensureDefaultAdmin(): void {
   }
 }
 
-export function seed(): void {
-  const classes = ensureClasses();
-  assignMissingClassIds();
+/**
+ * 旧版本首次启动会写入 3 个班 + 36 名演示学生；这些数据会让用户误以为班级是写死的。
+ * 仅在「完全没有考试/提交、学生与班级恰好是那套演示数据」时清理，绝不碰真实名册。
+ */
+function cleanupLegacyDemoSeed(): void {
+  const examCount = get<{ c: number }>('SELECT COUNT(*) AS c FROM exams')?.c ?? 0;
+  const submissionCount = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions')?.c ?? 0;
+  if (examCount > 0 || submissionCount > 0) return;
 
-  const row = get<{ c: number }>('SELECT COUNT(*) AS c FROM users');
-  if (row && row.c > 0) {
-    ensureDefaultAdmin();
-    return;
-  }
+  const classes = all<{ id: number; name: string }>('SELECT id, name FROM classes ORDER BY id');
+  if (classes.length !== DEMO_CLASS_NAMES.length || !classes.every((row, i) => row.name === DEMO_CLASS_NAMES[i])) return;
 
-  const ts = nowIso();
-  run(
-    'INSERT INTO users (username, password_hash, name, role, student_no, class_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    DEFAULT_ADMIN.username,
-    hashPassword(DEFAULT_ADMIN.password),
-    DEFAULT_ADMIN.name,
-    'admin',
-    null,
-    null,
-    ts,
+  const demoClassIds = new Set(classes.map((row) => row.id));
+  const students = all<{ id: number; username: string; name: string; student_no: string | null; class_id: number | null }>(
+    "SELECT id, username, name, student_no, class_id FROM users WHERE role = 'student' ORDER BY student_no",
   );
+  if (students.length !== DEMO_STUDENT_NAMES.length) return;
+  const isPristineDemo = students.every((student, index) =>
+    student.name === DEMO_STUDENT_NAMES[index]
+    && student.student_no === String(20250301 + index)
+    && student.username === `s${String(index + 1).padStart(2, '0')}`
+    && student.class_id != null
+    && demoClassIds.has(student.class_id),
+  );
+  if (!isPristineDemo) return;
 
-  STUDENT_NAMES.forEach((name, i) => {
-    const no = String(20250301 + i);
-    const classId = classes[Math.min(classes.length - 1, Math.floor((i * classes.length) / STUDENT_NAMES.length))].id;
-    run(
-      'INSERT INTO users (username, password_hash, name, role, student_no, class_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      `s${String(i + 1).padStart(2, '0')}`, hashPassword('123456'), name, 'student', no, classId, ts,
-    );
+  tx(() => {
+    for (const student of students) run('DELETE FROM users WHERE id = ?', student.id);
+    for (const item of classes) run('DELETE FROM classes WHERE id = ?', item.id);
   });
+  console.log('[db] 已清理旧版内置的演示班级与演示学生；请通过「班级管理 → 导入名单」维护真实名册');
+}
+
+export function seed(): void {
+  ensureRosterSchema();
+  ensureDefaultAdmin();
+  cleanupLegacyDemoSeed();
 }

@@ -95,10 +95,13 @@
   → mammoth 转 HTML → 块级状态机 → ParsedQuestion[]
   → 前端预览（错误阻断、警告提示）
   → PUT /teacher/exams/:id/questions（整卷替换）
+       → 写入题目/测试点
+       → capturePaperFromExam：自动沉淀试卷资产或追加版本
   → POST /teacher/exams/:id/publish
 ```
 
 解析阶段不写库，避免半成品污染试卷；写入时要求该卷还没有学生提交。
+试卷资产保存的是**不可变内容快照**，考试是快照的一次实例化：之后编辑考试题目不会改动历史版本，历史成绩也不会被修复。
 
 ### 3.2 作答与评分
 
@@ -128,7 +131,35 @@
   → POST /teacher/exams/:id/publish-results
 ```
 
-### 3.4 学情看板
+### 3.4 试卷资产与教学资源
+
+```text
+试卷库 /teacher/papers
+  → GET /teacher/papers
+  → GET /teacher/papers/:id（当前内容 + 版本历史 + 使用记录）
+  → POST /teacher/papers/from-exam { examId }（已有来源资产则追加版本）
+  → POST /teacher/papers/:id/versions { examId, note }
+  → POST /teacher/papers/:id/exams { title, durationMin }
+       → 复制当前版本到新考试（questions / test_cases / sections）
+       → 写 paper_usages，固定 paper_version_id
+  → PATCH /teacher/papers/:id（名称、学科、年级、标签、归档）
+  → DELETE /teacher/papers/:id（仅无使用记录时允许；否则归档）
+
+教学资源 /teacher/resources
+  → GET  /teacher/resources（内置模板 + 教师上传；支持 includeInactive）
+  → POST /teacher/resources（multipart，落盘 data/resources/，元数据入库）
+  → PATCH/DELETE /teacher/resources/:id
+  → GET  /teacher/resources/:id/download（明确下载才累计次数）
+```
+
+设计取舍：
+
+- **版本不可变**：每次保存写入 `paper_versions`，不覆盖旧版本；考试使用记录固定到具体版本，保证“这份成绩用的是哪一版试卷”可追溯。
+- **考试是实例**：从试卷资产新建考试时复制一份题目，考试后续编辑/发布不会反向污染资产，资产后续修订也不会改变历史考试。
+- **自动沉淀**：Word 导入成功即自动创建或追加资产，教师不需要额外“另存为”；已有考试可在试卷库手动归档。
+- **资源与模板同源**：题目模板、名册模板、真实卷样例都登记为教学资源；下载统一走资源接口，页面只负责展示说明与明确的下载动作。
+
+### 3.5 学情看板
 
 ```text
 教师 GET /teacher/analytics/meta
@@ -164,6 +195,10 @@
 | `answers` | submission_id, question_id, raw_json, auto_score, auto_detail_json, final_score, comment | `UNIQUE(submission_id, question_id)` |
 | `grading_tasks` | submission_id, status, attempts, last_error | pending/running/done/failed |
 | `audit_logs` | actor_id, entity, entity_id, action, before_json, after_json, reason | 改分留痕 |
+| `papers` | teacher_id, title, subject, grade, tags_json, status, current_version | 试卷资产元数据；归档不影响历史考试 |
+| `paper_versions` | paper_id, version, content_json, content_hash, question_count, total_score | 不可变内容快照；内容哈希用于避免重复版本 |
+| `paper_usages` | paper_id, paper_version_id, exam_id, teacher_id | 哪场考试用了试卷的哪个版本，UNIQUE(exam_id) |
+| `teaching_resources` | title, category, file_name, storage_kind, builtin_key, storage_name, download_count, is_active | 内置模板与教师上传资源；内置资源删除为停用 |
 
 约定：
 
@@ -171,7 +206,8 @@
 - `answers.raw_json` 按题型存不同结构（`{key}` / `{keys}` / `{value}` / `{blanks}` / `{text}` / `{language,code}`）。
 - `auto_detail_json` 保存可解释证据，教师端直接渲染。
 - 题目/测试点删除依赖外键 `ON DELETE CASCADE`，并发一致性靠单进程串行写。
-- 老库升级：启动时检测 `users.class_id`、`users.is_active`、`users.phone`，缺失则 `ALTER TABLE`；并尝试创建 `student_no` 与教师 `phone` 唯一索引，未分班学生按人数均匀分配。
+- 老库升级：启动时检测 `users.class_id`、`users.is_active`、`users.phone`，缺失则 `ALTER TABLE`；并尝试创建 `student_no` 与教师 `phone` 唯一索引。
+- 班级/名册不再自动种子化：空库只有管理员。旧版本写入的 3 个演示班 + 36 名学生，仅在「无考试、无提交、数据与演示种子完全一致」时被安全清理，避免用户误以为班级是写死的。
 - 管理员升级：旧版 `admin` 账号实际是教师角色，启动时升级为 `role='admin'`（姓名 `Admin`）；若其名下有考试，会先创建一个教师账号（用户名 `teacher`，密码沿用旧密码）承接历史考试，避免数据丢失。旧默认密码 `123456` 会升级为 `yby19980523`，管理员自行改过的密码保持不变。
 - 学生登录不验证密码：`student_no + name` 命中名册且 `is_active = 1` 即放行；适用于可信课堂，公网部署需加密码或统一身份认证。
 - 名册导入按 `student_no` 做幂等 upsert：已存在则更新姓名/班级并重新启用；文件内重复学号直接阻断整批导入。
@@ -219,8 +255,10 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 - 路由按角色分区，`RequireRole` 负责未登录跳转与越权重定向；管理员/教师/学生分别跳转 `/admin/login`、`/teacher/login`、`/student/login`，`/login` 为入口选择页。
 - 数据获取用 `fetch` 封装（`src/api.ts`），页面自行管理状态，未引入额外状态库。
 - 管理员端：独立 `AdminShell`（紫色主题）与「教师账号」一级入口，支持新增、编辑、启停、重置密码、批量操作与统计概览。
-- 教师端：考试管理、学情看板、班级管理三个一级入口；试卷 → 批改列表 → 单份批改用例层级导航。
-- 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 上传、模板下载、手动增改、启停、软删除。
+- 教师端：考试管理、试卷库、学情看板、班级管理、教学资源五个一级入口；试卷 → 批改列表 → 单份批改用例层级导航。
+- 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 上传、手动增改、启停、软删除；模板统一从教学资源获取。
+- 试卷库：资产列表 + 详情抽屉，维护版本、标签、使用记录；从资产新建考试草稿；使用 `TeacherPaperPreview` 预览任意版本内容。
+- 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
 - 学生端：列表 → 作答（单题 + 答题卡 + 倒计时 + 自动保存）→ 成绩（轮询至发布）。
 - 组件全部来自 **antd v6**（Layout / Menu / Table / Form / Upload / Modal / Statistic / Result 等），通过 `ConfigProvider` 统一主题色、圆角与字体；`src/theme.ts` 是唯一的主题入口。
 - **三套主题**：管理员端紫（`adminTheme`）、教师端蓝（`teacherTheme`）、学生端绿（`studentTheme`）。学生工作台与 `/student/login` 在 `ConfigProvider` 内嵌 `studentTheme`，并在容器上加 `.tone-student`；管理员工作台同理加 `.tone-admin`。页面里用 `var(--brand*)` 取色（`link-brand`、`option-list` 等 unlayered 规则优先于 antd 全局样式）。品牌标记 `BrandMark` 有 `tone="blue|green|purple"` 三种渐变。
@@ -261,8 +299,9 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | Docker 沙箱 | 实现 `CodeRunner` 接口，替换 `server/runner/run.ts` 的调用处 |
 | C++ / Java | runner 增加编译步骤与镜像；`CodeSpec.languages` 已支持多语言 |
 | AI 辅助评分 | worker 中对 `short` 题产出 `suggestedScore`，教师确认后才写 `final_score` |
-| 题库 / 组卷 | 抽出 `questions` 的 `exam_id` 为可空，增加 `bank` 与 `exam_questions` 关联表 |
+| 题库 / 组卷 | 在 `paper_versions.content_json` 之上增加知识点/能力标签，或把题目拆成独立题库表再组卷 |
 | Excel 导出 | 看板已提供 CSV；新增 xlsx 可复用 `/teacher/analytics` 的学生行数据 |
+| 资源权限 | 当前教学资源为教师共享；如需教研组隔离，在 `teaching_resources` 增加 owner/role 过滤 |
 | 按班发布 | 增加 `exams.class_ids_json` 或 `exam_classes` 关联表，学生列表与发布接口按班过滤 |
 | 学生密码 / SSO | 名册导入时生成初始口令，或接入学校统一身份认证；`users.password_hash` 已预留 |
 | 更多学情维度 | 在 `questions` 上增加知识点 / 能力标签，看板按标签聚合 |

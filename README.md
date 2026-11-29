@@ -3,7 +3,9 @@
 一套面向课堂的「管理员建教师 → 教师出卷 → 学生作答 → 自动阅卷 → 教师校准 → 成绩发布」闭环系统。
 管理员统一创建、启停教师账号；教师用 **Word** 出题、用 **Excel** 导入班级学生名册；系统自动解析题型、答案与代码测试点，客观题秒级判分，代码题在真实运行时里跑测试点；教师端可以逐题校准每一分。
 
-> 当前版本：v0.4（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
+导入过的试卷会沉淀为**版本化试卷资产**，可以跨考试复用、追溯使用记录；题目模板、名册模板与教研材料统一收在**教学资源**中，点击资源先看说明，需要时再明确下载。
+
+> 当前版本：v0.5（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
 
 **技术栈**：React 19 + antd v6 + Tailwind CSS v4 + ECharts 6 + Vite ｜ Fastify 5 + TypeScript ｜ SQLite（node:sqlite）｜ Excel（xlsx）名册导入 ｜ 内置 Python 运行时
 
@@ -88,6 +90,8 @@
 | 班级管理 | 新建 / 重命名 / 删除班级；Excel、CSV 或手动添加学生；支持编辑、停用、删除与恢复登录 |
 | 名册导入 | 按「班级 / 姓名 / 学号」导入 `.xlsx`、`.xls`、`.csv`；自动创建班级、按学号更新学生 |
 | 建考试 | 标题、说明、时长（分钟） |
+| 试卷库 | 导入 Word 后自动沉淀试卷资产；保存版本、标签、学科/年级与使用记录，可从历史试卷直接新建考试 |
+| 教学资源 | 内置题目模板、名册模板、真实试卷样例；支持上传 Word / Excel / PDF / PPT / 图片等共享资源，先看详情再下载 |
 | Word 导入 | 上传 `.docx`，先解析预览、标出错误与警告，确认后再入库 |
 | 题目管理 | 查看六种题型、修改分值、删除题目、查看答案与测试点 |
 | 发布 / 结束 | 草稿 → 进行中 → 已结束 |
@@ -158,15 +162,15 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 | --- | --- | --- | --- |
 | 管理员 | `admin` | `yby19980523` | 首次启动自动创建，右上角显示 `Admin`；负责管理教师账号 |
 | 教师 | 手机号 | 手机号（初始） | 由管理员在「教师账号」中创建，教师不能自行注册 |
-| 学生 | 姓名 + 学号 | 无 | 例：`李子涵 / 20250301`、`王梓萱 / 20250302`；仅名册中的学生可登录 |
+| 学生 | 姓名 + 学号 | 无 | 仅教师导入名册后，名册中的学生可登录；系统不再内置演示学生 |
 
 > 旧版本升级时，原来的 `admin` 教师账号会升级为独立管理员（默认密码升级为 `yby19980523`），历史考试自动转到一个教师账号（用户名 `teacher`，密码沿用旧密码），可在管理员工作台中补全手机号后重置密码。
 >
-> 演示学生按学号顺序分班：`20250301`–`20250312` 高一(1)班，`20250313`–`20250324` 高一(2)班，`20250325`–`20250336` 高一(3)班。可在教师端「班级管理」中查看、导入或调整。
+> 新库启动后只有管理员账号。教师端「班级管理 → 导入名单」是班级与学生名册的唯一来源；班级数据不再写死，也不会在重启后自动补回演示班级。若要体验演示数据，请先导入名册，再运行 `pnpm demo:data`。
 
 ### 数据存放
 
-所有数据在 `data/app.db`（SQLite 单文件）。删除 `data/` 目录后重启即可恢复初始状态并重新灌入演示账号、班级与 36 名学生。
+所有数据在 `data/app.db`（SQLite 单文件），上传的教学资源在 `data/resources/`。删除 `data/` 目录后重启即为空库：只有管理员账号，班级与学生需通过名册导入。
 
 ---
 
@@ -174,16 +178,16 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 
 1. 打开 <http://127.0.0.1:8787/admin/login>，用 `admin / yby19980523` 登录管理员工作台。
 2. 在「教师账号」中点 **新增教师**，填写姓名和手机号（例如 `张老师 / 13800000001`）；该教师的登录账号和初始密码都是手机号。
-3. 退出管理员，打开 <http://127.0.0.1:8787/teacher/login>，用刚才的手机号登录教师工作台，点 **新建考试**。
-4. 进入试卷页，点 **使用示例模板试导入**（等价于上传 `templates/题目模板.docx`）。
+3. 退出管理员，打开 <http://127.0.0.1:8787/teacher/login>，用刚才的手机号登录教师工作台。先进入 **教学资源**，打开「班级名册模板（Excel）」，填写学生后从 **班级管理 → 导入名单** 导入。
+4. 回到 **考试管理** 点 **新建考试**；进入试卷页，点 **使用示例模板试导入**（等价于上传 `templates/题目模板.docx`）。
 5. 检查解析预览：6 题、100 分、0 错误 → **确认导入**。
 6. 点 **发布考试**。
-7. 退出，打开 <http://127.0.0.1:8787/student/login>，用 `李子涵 / 20250301` 登录，进入考试作答（代码题已内置 Python 起始模板）。
+7. 退出，打开 <http://127.0.0.1:8787/student/login>，用刚导入的学生的 **姓名 + 学号** 登录，进入考试作答（代码题已内置 Python 起始模板）。
 8. 提交后等待几秒，自动评分完成。
 9. 回到教师端 **批改与出分**：能看到自动分、代码题每个测试点的通过情况；给简答题打分。
 10. **发布成绩**，学生端即可看到每题得分与解析。
 11. 打开 **学情看板**：选择考试、班级、学生，查看成绩分布、班级对比、学生对比与逐题分析；点击学生「画像」查看个人趋势。
-12. 打开 **班级管理**：可下载 Excel 模板，导入新的班级与学生；只有名册中的学生才能登录。
+12. 打开 **班级管理**：从「教学资源」获取名册模板，导入新的班级与学生；只有名册中的学生才能登录。
 
 ### 教师账号管理
 
@@ -198,13 +202,14 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 ### 班级管理与学生导入
 
 - 入口：教师端侧边栏「班级管理」。
-- 模板列：**班级 / 姓名 / 学号**；支持 `.xlsx`、`.xls`、`.csv`。
+- 模板：在「教学资源 → 名册模板」中查看说明后下载；列：**班级 / 姓名 / 学号**，支持 `.xlsx`、`.xls`、`.csv`。
+- 班级不预置、不写死：空库就是空班级；导入名册会按「班级」列自动创建班级。
 - 也支持「一个工作表就是一个班级」：表头写姓名、学号，工作表名作为班级名。
 - 学号是学生唯一标识：同一文件内重复会报错并整批不写入；数据库已存在相同学号则更新姓名与班级。
 - 导入后学生立即可用 **姓名 + 学号** 登录；停用学生无法登录，历史成绩仍保留。
 - 新增/编辑学生时可以修改姓名、学号、班级；已有作答记录的学生删除时会自动改为停用。
 
-想直接体验有多班对比数据的看板，可先运行一次演示数据脚本（需要数据库中已有一场含题目的考试，脚本会再创建 3 场历史考试并为 36 名学生生成成绩）：
+想直接体验有多班对比数据的看板，请先在「班级管理」导入至少两个班的学生，并创建一场含题目的考试，然后运行演示数据脚本（脚本会再创建 3 场历史考试并为已导入学生生成成绩）：
 
 ```bash
 pnpm demo:data
@@ -242,7 +247,7 @@ pnpm smoke
 
 ### 4.1 模板格式：最小规则
 
-模板文件：`templates/题目模板.docx`（教师端首页与试卷页均可下载，接口 `GET /api/template.docx`）。
+模板文件：`templates/题目模板.docx`（在教师端 **教学资源 → 题目模板** 中查看说明后下载；不再通过侧边栏直接触发下载）。
 
 生成模板（需要 python-docx，非必需，仓库内已带成品）：
 
@@ -388,17 +393,19 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 yby/
 ├─ server/                  # Fastify + TypeScript 后端
 │  ├─ index.ts              # 启动、静态托管、SPA 兜底、错误处理
-│  ├─ db.ts                 # SQLite schema、种子数据、查询辅助
+│  ├─ db.ts                 # SQLite schema、老库迁移、默认管理员、查询辅助
 │  ├─ auth.ts / password.ts # 会话 Cookie、scrypt 口令
 │  ├─ http.ts               # 守卫、考试归属校验、审计
 │  ├─ serialize.ts          # 行 → DTO
+│  ├─ papers.ts             # 试卷资产：快照、版本、使用记录、从资产建考试
+│  ├─ resources.ts          # 教学资源：内置模板登记、文件读取
 │  ├─ import/docx.ts        # Word 解析（模板格式 + 格式分发）
 │  ├─ import/paper.ts       # 真实试卷格式解析（综合题材料 + 参考答案合并）
 │  ├─ import/html.ts        # mammoth → HTML 块 的公共工具
 │  ├─ import/students.ts    # Excel / CSV 学生名册解析与模板生成
 │  ├─ runner/run.ts         # Python / Node 执行器
 │  ├─ grading/worker.ts     # 评分队列 worker
-│  └─ routes/               # auth / admin / teacher / classes / analytics / student
+│  └─ routes/               # auth / admin / teacher / classes / analytics / papers / resources / student
 ├─ shared/                  # 前后端共用类型与纯函数判分
 │  ├─ types.ts
 │  └─ grading.ts
@@ -406,7 +413,7 @@ yby/
 │  ├─ charts/               # ECharts 按需注册与通用图表组件
 │  ├─ pages/Login.tsx       # 入口选择 / 管理员登录 / 教师登录 / 学生登录
 │  ├─ pages/admin/          # 管理员工作台（教师账号管理）
-│  ├─ pages/teacher/        # 考试、试卷、批改、学情看板、班级管理、学生画像
+│  ├─ pages/teacher/        # 考试、试卷库、批改、学情看板、班级管理、教学资源、学生画像
 │  ├─ pages/student/        # 考试列表、作答、成绩
 │  ├─ ui.tsx / styles.css   # antd 主题、布局与全局样式
 │  └─ api.ts / auth.tsx / format.ts
@@ -439,10 +446,10 @@ yby/
 | `pnpm import:test` | 只测 Word 解析（打印每题解析结果） |
 | `node scripts/e2e-real-paper.mjs` | 真实卷端到端校验：导入两份 docx → 发布 → 作答 → 自动判分（临时库，不影响 `data/app.db`） |
 | `node scripts/visual-check-real-paper.mjs` | 真实卷浏览器视觉校验（导入预览、学生答题、批改台、成绩页），截图输出到 `shots/real-paper/` |
-| `pnpm demo:data` | 可选：生成 3 场历史考试与 36 名学生成绩，用于体验学情看板 |
+| `pnpm demo:data` | 可选：生成 3 场历史考试与成绩，用于体验学情看板（需先有含题目的考试与导入的学生） |
 | `pnpm demo:reset` | 强制重建演示数据（会覆盖已有提交，仅用于演示库） |
 | `pnpm smoke` | 接口级端到端冒烟（含错误答卷与看板接口校验，需服务运行中） |
-| `node scripts/ui-check.mjs` | 浏览器级端到端检查（Playwright + 本机 Edge；需空库并先运行 `demo-setup.ps1`，输出截图到 `shots/`） |
+| `node scripts/ui-check.mjs` | 浏览器级端到端检查（Playwright + 本机 Edge；需先准备演示教师、名册与考试，输出截图到 `shots/`） |
 | `node scripts/admin-ui-check.mjs` | 管理员浏览器回归（需先 `pnpm build` 和本机 Edge；使用隔离临时库） |
 | `node scripts/analytics-check.mjs` | 登录/看板/班级管理 + 响应式视觉巡检（输出截图到 `audit/`，建议先运行 `pnpm demo:data`） |
 | `pwsh scripts/demo-setup.ps1` | 空库时生成一场示例考试 |
@@ -478,7 +485,6 @@ yby/
 | PATCH/DELETE | `/api/admin/teachers/:id` | 编辑 / 启停 / 删除教师（仅无考试的账号可删除） |
 | POST | `/api/admin/teachers/:id/reset-password` | 重置密码为手机号 |
 | POST | `/api/admin/teachers/batch` | 批量启用 / 停用 |
-| GET | `/api/template.docx` | 下载题目模板 |
 | GET/POST | `/api/teacher/exams` | 列表 / 新建 |
 | GET/PATCH/DELETE | `/api/teacher/exams/:id` | 详情 / 修改 / 删除草稿 |
 | POST | `/api/teacher/exams/:id/import` | 解析 Word（multipart，可同时传试卷 + 参考答案；或 `{"sample":true}`） |
@@ -496,7 +502,16 @@ yby/
 | PATCH/DELETE | `/api/teacher/classes/:id` | 重命名 / 删除空班级 |
 | POST | `/api/teacher/students` | 手动添加学生 |
 | PATCH/DELETE | `/api/teacher/students/:id` | 编辑 / 停用或删除学生 |
-| GET | `/api/teacher/students/template.xlsx` | 下载学生名册 Excel 模板 |
+| GET | `/api/teacher/resources` | 教学资源列表（`?includeInactive=1` 含已停用） |
+| POST | `/api/teacher/resources` | 上传教学资源（multipart） |
+| PATCH/DELETE | `/api/teacher/resources/:id` | 修改说明 / 停用或删除资源 |
+| GET | `/api/teacher/resources/:id/download` | 明确下载资源并累计下载次数 |
+| GET | `/api/teacher/papers` | 试卷资产列表（`?status=active` 或 `?status=archived`） |
+| GET | `/api/teacher/papers/:id` | 试卷资产详情（当前内容、版本、使用记录） |
+| POST | `/api/teacher/papers/from-exam` | 把考试沉淀为试卷资产 |
+| POST | `/api/teacher/papers/:id/versions` | 从一场考试追加试卷版本 |
+| PATCH/DELETE | `/api/teacher/papers/:id` | 编辑信息 / 归档 / 删除从未使用的资产 |
+| POST | `/api/teacher/papers/:id/exams` | 从试卷资产新建考试草稿 |
 | POST | `/api/teacher/students/import` | 导入 `.xlsx/.xls/.csv` 名册（multipart） |
 | GET | `/api/teacher/analytics/meta` | 看板筛选项：考试、班级、学生 |
 | GET | `/api/teacher/analytics` | 学情看板数据（`examId`、`classIds`、`studentIds`） |
@@ -515,7 +530,7 @@ yby/
 
 - 单进程部署，未做并发压测；评分 worker 串行执行（一个测试点跑完再跑下一个）。
 - 代码执行无容器隔离，见「安全边界」。
-- 题目内容目前只能通过重新导入修改（会覆盖整卷）；已有人提交时禁止重新导入/删题。
+- 题目内容目前仍以 Word 导入为主，在线编辑只覆盖题干、分值、选项与答案；已有人提交时禁止重新导入/删题。
 - 多选题暂不支持「漏选得半分」配置。
 - 简答题没有自动评分（预留了 AI 辅助的接入点）。
 - 学生登录采用「姓名 + 学号」课堂信任模式，未设置独立密码；公网部署前应增加密码、验证码或统一身份认证。
@@ -525,7 +540,7 @@ yby/
 - 教师账号暂不支持批量导入，需要管理员在「教师账号」中逐个新增；手机号是教师唯一登录标识，不支持一个手机号对应多个教师。
 - 学情看板只统计已完成自动评分的答卷；评分进行中的答卷不会出现在统计里。
 - 班级目前是统计与登录名册维度，考试仍面向全体学生发布，尚未做「按班发布 / 按班限权」。
-- 成绩暂无 Excel 导出（看板提供 CSV 导出）、无题库沉淀与组卷。
+- 成绩暂无 Excel 导出（看板提供 CSV 导出）；试卷已按版本沉淀为资产，但跨试卷的题库标签与自动组卷仍在路线中。
 - 倒计时到点自动提交依赖学生页面仍打开；服务端以提交时间为准做兜底校验。
 - 未启用 HTTPS；局域网内认证 Cookie 明文传输（内网场景可接受，公网需加 TLS）。
 
@@ -533,7 +548,7 @@ yby/
 
 1. 代码沙箱升级为 Docker（`--network none`、只读根、内存/CPU/PID 限制）。
 2. 支持 C++/Java（镜像与编译链路）。
-3. 题库与组卷、Excel 成绩导出、按班发布考试。
+3. 题库标签与自动组卷、Excel 成绩导出、按班发布考试。
 4. 学生登录增加密码 / 验证码 / 统一身份认证，并支持二维码或名单链接登录。
 5. 简答题 AI 辅助评分（建议分 + 教师确认，仍以人工为准）。
 6. 题目在线编辑（不依赖 Word）与图片粘贴上传。

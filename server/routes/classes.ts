@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { all, get, nowIso, run, tx } from '../db.ts';
 import { audit, HttpError, requireTeacher } from '../http.ts';
 import { hashPassword } from '../password.ts';
-import { buildRosterTemplate, parseRosterWorkbook, type ParsedRosterRow } from '../import/students.ts';
+import { parseRosterWorkbook, type ParsedRosterRow } from '../import/students.ts';
 import type { RosterPreviewResult, RosterPreviewSummary } from '../../shared/roster-preview.ts';
 import type {
   ManagedClass,
@@ -179,14 +179,6 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
   app.get('/teacher/classes/overview', async (req) => {
     requireTeacher(req);
     return loadOverview();
-  });
-
-  app.get('/teacher/students/template.xlsx', async (req, reply) => {
-    requireTeacher(req);
-    return reply
-      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      .header('Content-Disposition', 'attachment; filename="student-roster-template.xlsx"')
-      .send(buildRosterTemplate());
   });
 
   app.post('/teacher/classes', async (req) => {

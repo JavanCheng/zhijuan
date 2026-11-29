@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   App as AntApp,
@@ -21,7 +22,7 @@ import type { TableProps, UploadProps } from 'antd';
 import {
   CheckCircleOutlined,
   DeleteOutlined,
-  DownloadOutlined,
+  FolderOpenOutlined,
   EditOutlined,
   FileExcelOutlined,
   InboxOutlined,
@@ -58,6 +59,7 @@ interface ClassForm {
 }
 
 export function TeacherClasses() {
+  const navigate = useNavigate();
   const { message, modal } = AntApp.useApp();
   const [overview, setOverview] = useState<RosterOverview | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -496,8 +498,8 @@ export function TeacherClasses() {
         subtitle="支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证，未录入学生无法登录。"
         extra={
           <>
-            <Button icon={<DownloadOutlined />} href="/api/teacher/students/template.xlsx" download>
-              下载模板
+            <Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=roster')}>
+              名册模板
             </Button>
             <Button icon={<UploadOutlined />} onClick={openImport}>
               导入名单
@@ -651,8 +653,8 @@ export function TeacherClasses() {
               description="下载 Excel 模板，按「班级 / 姓名 / 学号」填写后导入；也可以先新建班级再逐个添加学生。"
               action={
                 <>
-                  <Button icon={<DownloadOutlined />} href="/api/teacher/students/template.xlsx" download>
-                    下载模板
+                  <Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=roster')}>
+                    查看名册模板
                   </Button>
                   <Button type="primary" icon={<UploadOutlined />} onClick={openImport}>
                     导入名单
@@ -728,11 +730,13 @@ export function TeacherClasses() {
         footer={[
           <Button
             key="template"
-            icon={<DownloadOutlined />}
-            href="/api/teacher/students/template.xlsx"
-            download
+            icon={<FolderOpenOutlined />}
+            onClick={() => {
+              closeImport();
+              navigate('/teacher/resources?category=roster');
+            }}
           >
-            下载模板
+            打开名册模板
           </Button>,
           <Button key="close" type={importApplied ? "primary" : "default"} disabled={importing} onClick={closeImport}>
             {importApplied ? '完成' : '取消'}
