@@ -181,7 +181,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
             })}
           </nav>
           <div className="flex-1" />
-          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.5 · 管理员工作台' : 'v0.5 · 局域网版'}</div></div>
+          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.6 · 管理员工作台' : 'v0.6 · 局域网版'}</div></div>
         </div>
       </aside>
       <Layout className="app-main" inert={overlayOpen}>

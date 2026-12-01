@@ -17,6 +17,7 @@ console.log(`文件：${files.map((f) => f.filename).join(' + ')}`);
 console.log(`标题：${result.title}`);
 console.log(`统计：${JSON.stringify(result.counts)}`);
 console.log(`大题：${result.sections.map((s) => `${s.title}(${s.score ?? '?'}分)`).join(' / ') || '无'}`);
+console.log(`图片：${[...result.questions.map((q) => q.stemHtml), ...result.sections.map((s) => s.html)].reduce((sum, html) => sum + (html.match(/<img\b/g)?.length ?? 0), 0)} 张`);
 console.log(`提示：${result.notes.join(' | ') || '无'}`);
 console.log('');
 

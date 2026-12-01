@@ -289,7 +289,7 @@ export function SectionMaterial({
   className?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const hasBody = stripHtml(section.html).length > 0;
+  const hasBody = stripHtml(section.html).length > 0 || /<img\b/i.test(section.html);
   return (
     <div className={`mb-4 rounded-xl border border-ui-line bg-ui-muted p-4 ${className}`}>
       <div className="flex flex-wrap items-center gap-2">

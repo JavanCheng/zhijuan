@@ -10,6 +10,7 @@ import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
 import { examLifecycle, queueSubmission, reviewRequired, snapshotAudience } from '../exam-lifecycle.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
+import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
 import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
 const QUESTION_TYPES = ['single', 'multiple', 'truefalse', 'fill', 'short', 'code'] as const;
@@ -212,7 +213,27 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     if (!files.length) throw new HttpError(400, '文件为空');
 
     const result = await parseExamDocx(files);
+    let imageCount = externalizeQuestionImages(result.questions);
+    for (const section of result.sections) {
+      if (!section.html) continue;
+      const externalized = externalizeHtmlImages(section.html);
+      section.html = externalized.html;
+      imageCount += externalized.count;
+    }
+    if (imageCount) result.notes.unshift(`已提取并保留 ${imageCount} 张题目图片`);
     return { ...result, filename: files.map((f) => f.filename).join(' + ') };
+  });
+
+  // 单题配图：手动新增/编辑题目时上传，也用于粘贴截图。
+  app.post('/teacher/media', async (req) => {
+    requireTeacher(req);
+    if (!req.isMultipart()) throw new HttpError(400, '请上传图片文件');
+    const part = await req.file();
+    if (!part) throw new HttpError(400, '没有收到图片');
+    const buffer = await part.toBuffer();
+    const url = saveImageBuffer(buffer);
+    if (!url) throw new HttpError(400, '仅支持 PNG、JPG、GIF、WebP、BMP 图片，且单张不超过 10MB');
+    return { url };
   });
 
   // 确认导入：整卷替换
@@ -225,6 +246,9 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
 
     const submitted = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?', exam.id)?.c ?? 0;
     if (submitted > 0) throw new HttpError(400, '已有学生提交，不能重新导入题目');
+
+    externalizeQuestionImages(parsed.data.questions);
+    for (const section of parsed.data.sections) section.html = externalizeHtmlImages(section.html).html;
 
     tx(() => {
       run('DELETE FROM test_cases WHERE question_id IN (SELECT id FROM questions WHERE exam_id = ?)', exam.id);
@@ -242,7 +266,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
           q.score,
           JSON.stringify(q.options),
           q.answer == null ? null : JSON.stringify(q.answer),
-          q.explanationHtml ? sanitize(q.explanationHtml) : null,
+          q.explanationHtml ? sanitize(externalizeHtmlImages(q.explanationHtml).html) : null,
           q.codeSpec ? JSON.stringify(q.codeSpec) : null,
           q.sectionIndex ?? null,
           q.needsManual ? 1 : 0,
@@ -301,7 +325,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       if (answer && answer.kind !== 'reference' && answer.kind !== 'none') throw new HttpError(400, '代码题答案格式不合法');
     }
 
-    const stem = sanitize(q.stemHtml);
+    const stem = sanitize(externalizeHtmlImages(q.stemHtml).html);
     if (!stripTags(stem).trim() && !/<img\b[^>]*\bsrc=/i.test(stem)) throw new HttpError(400, '请填写题干');
     const needsManual = q.type === 'short'
       || (q.type === 'code' && q.testCases.length === 0)
@@ -319,7 +343,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
         q.score,
         JSON.stringify(q.options),
         answer == null ? null : JSON.stringify(answer),
-        q.explanationHtml ? sanitize(q.explanationHtml) : null,
+        q.explanationHtml ? sanitize(externalizeHtmlImages(q.explanationHtml).html) : null,
         q.codeSpec ? JSON.stringify(q.codeSpec) : null,
         needsManual ? 1 : 0,
       );
@@ -386,9 +410,13 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     if (answer?.kind === 'fill' && answer.blankScores && Math.abs(answer.blankScores.reduce((sum, value) => sum + value, 0) - score) > 0.01 && data.score !== undefined && data.score !== question.score) {
       throw new HttpError(400, '这道题按空计分，逐空分值合计应等于总分');
     }
-    const stem = data.stemHtml === undefined ? question.stemHtml : sanitize(data.stemHtml);
+    const stem = data.stemHtml === undefined ? question.stemHtml : sanitize(externalizeHtmlImages(data.stemHtml).html);
     if (data.stemHtml !== undefined && !stripTags(stem).trim() && !/<img\b[^>]*\bsrc=/i.test(stem)) throw new HttpError(400, '请填写题干');
-    const explanation = data.explanationHtml === undefined ? question.explanationHtml : data.explanationHtml ? sanitize(data.explanationHtml) : null;
+    const explanation = data.explanationHtml === undefined
+      ? question.explanationHtml
+      : data.explanationHtml
+        ? sanitize(externalizeHtmlImages(data.explanationHtml).html)
+        : null;
     return tx(() => {
       run('UPDATE questions SET stem_html = ?, explanation_html = ?, score = ?, options_json = ?, answer_json = ? WHERE id = ?',
         stem, explanation, score, JSON.stringify(options), answer == null ? null : JSON.stringify(answer), qid);

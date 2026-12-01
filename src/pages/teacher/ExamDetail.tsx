@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Empty,
+  Image,
   InputNumber,
   Modal,
   Space,
@@ -34,7 +35,7 @@ import { TeacherPaperPreview } from './TeacherPaperPreview';
 import { QuestionCreator } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
 import './paper-workspace.css';
-import { formatAnswerSpec, scoreText, stripHtml } from '../../format';
+import { formatAnswerSpec, imageSources, scoreText, stripHtml } from '../../format';
 
 const { Text } = Typography;
 
@@ -296,9 +297,34 @@ export function TeacherExam() {
     {
       title: '题干',
       dataIndex: 'stemHtml',
-      render: (_, q) => (
-        <div className="paper-stem-summary">{stripHtml(q.stemHtml).slice(0, 130)}{q.stemHtml.includes('<img') ? <Pill tone="blue">含图片</Pill> : null}</div>
-      ),
+      render: (_, q) => {
+        const images = imageSources(q.stemHtml);
+        const text = stripHtml(q.stemHtml).slice(0, 130);
+        return (
+          <div className="paper-stem-cell">
+            <div className="paper-stem-summary">
+              {text || (images.length ? '（图片题）' : '')}
+              {images.length ? <Pill tone="blue">{images.length} 张图片</Pill> : null}
+            </div>
+            {images.length ? (
+              <div className="paper-stem-thumbs">
+                {images.slice(0, 3).map((src, index) => (
+                  <Image
+                    key={`${src}-${index}`}
+                    src={src}
+                    alt={`第 ${q.seq} 题图片 ${index + 1}`}
+                    width={56}
+                    height={42}
+                    className="paper-stem-thumb"
+                    preview
+                  />
+                ))}
+                {images.length > 3 ? <span className="paper-stem-more">+{images.length - 3}</span> : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       title: '答案 / 测试点',
@@ -412,7 +438,7 @@ export function TeacherExam() {
         }
       >
         <p className="mb-4 text-[12.5px] leading-6 text-ui-secondary">
-          上传试卷文件，系统会先解析并让你核对题目，确认后再写入。参考答案可以和试卷一起上传。
+          上传试卷文件，系统会先解析并让你核对题目，确认后再写入。参考答案可以和试卷一起上传，试卷里的图片也会一起导入并展示。
           {locked ? ' 当前已有学生提交，题目与分值已锁定，不能重新导入。' : ''}
         </p>
 
@@ -436,7 +462,7 @@ export function TeacherExam() {
           <Button size="small" loading={importing} disabled={locked} onClick={() => runImport({ sample: true })}>
             使用示例模板试导入
           </Button>
-          <span className="text-[12px] text-ui-secondary">示例模板包含六种题型，可用于快速体验完整流程；试卷和参考答案可以一起导入。</span>
+          <span className="text-[12px] text-ui-secondary">示例模板包含六种题型，可用于快速体验完整流程；导入后可在题目列表直接查看图片。</span>
         </div>
       </Card>
 
@@ -521,7 +547,7 @@ export function TeacherExam() {
                 const showSection = Boolean(section) && sectionFirstSeq.get(q.sectionIndex!) === q.seq;
                 return (
                   <div key={q.seq} id={`import-preview-q-${q.seq}`} tabIndex={-1}>
-                    {showSection && section ? <SectionMaterial section={section} defaultOpen={false} /> : null}
+                    {showSection && section ? <SectionMaterial section={section} defaultOpen={/<img\b/i.test(section.html)} /> : null}
                     <div
                       className={`mb-3 rounded-xl border p-3.5 ${hardError ? 'border-[var(--ui-status-danger-accent)] bg-[var(--ui-status-danger-bg)]' : 'border-ui-line'}`}
                     >

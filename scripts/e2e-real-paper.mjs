@@ -94,6 +94,13 @@ try {
   check('每题都带大题归属', parsed.questions.every((q) => q.sectionIndex != null));
   check('题目/答案已合并', !parsed.notes.some((n) => n.includes('没有匹配到参考答案')));
 
+  const parsedHtml = [...parsed.questions.map((q) => q.stemHtml), ...parsed.sections.map((s) => s.html)].join('\n');
+  const imageSrcs = [...parsedHtml.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1]);
+  check('试卷图片全部保留', imageSrcs.length === 10, `images=${imageSrcs.length}`);
+  check('图片改写为站内地址', imageSrcs.every((src) => src.startsWith('/api/media/')) && !/data:image/.test(parsedHtml));
+  const imageRes = await fetch(`${ROOT_BASE}${imageSrcs[0]}`);
+  check('图片可通过地址访问', imageRes.ok && imageRes.headers.get('content-type') === 'image/png', `status=${imageRes.status}`);
+
   const merged = JSON.parse(JSON.stringify({ questions: parsed.questions, sections: parsed.sections }));
   await call('PUT', `/teacher/exams/${exam.id}/questions`, merged);
   const detail = await call('GET', `/teacher/exams/${exam.id}`);
@@ -103,6 +110,8 @@ try {
   check('填空带逐空分值', detail.questions.some((q) => q.answer?.blankScores?.length > 0));
   check('含人工评分空', detail.questions.some((q) => q.answer?.manualBlanks?.some(Boolean)));
   check('编程题需人工', detail.questions.some((q) => q.type === 'code' && q.needsManual));
+  const savedHtml = [...detail.questions.map((q) => q.stemHtml), ...detail.sections.map((s) => s.html)].join('\n');
+  check('入库后图片地址仍可展示', [...savedHtml.matchAll(/<img\b/g)].length === 10 && !/data:image/.test(savedHtml));
 
   console.log('\n▶ 试卷资产');
   const paperList = await call('GET', '/teacher/papers');
@@ -111,6 +120,8 @@ try {
   check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
   const asset = await call('GET', `/teacher/papers/${paperId}`);
   check('资产保留参考答案', asset.questions.length === 32 && asset.questions.some((q) => q.answer != null));
+  const assetHtml = [...asset.questions.map((q) => q.stemHtml), ...asset.sections.map((s) => s.html)].join('\n');
+  check('资产版本保留图片', [...assetHtml.matchAll(/<img\b/g)].length === 10 && !/data:image/.test(assetHtml));
   const copyResult = await call('POST', `/teacher/papers/${paperId}/exams`, { title: '从试卷资产复制', durationMin: 45 });
   const copyDetail = await call('GET', `/teacher/exams/${copyResult.examId}`);
   check('从试卷资产新建考试并固定版本', copyDetail.questions.length === 32 && copyDetail.paper?.version === 1);

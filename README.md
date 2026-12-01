@@ -5,7 +5,7 @@
 
 导入过的试卷会沉淀为**版本化试卷资产**，可以跨考试复用、追溯使用记录；题目模板、名册模板与教研材料统一收在**教学资源**中，点击资源先看说明，需要时再明确下载。
 
-> 当前版本：v0.5（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
+> 当前版本：v0.6（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
 
 **技术栈**：React 19 + antd v6 + Tailwind CSS v4 + ECharts 6 + Vite ｜ Fastify 5 + TypeScript ｜ SQLite（node:sqlite）｜ Excel（xlsx）名册导入 ｜ 内置 Python 运行时
 
@@ -170,7 +170,7 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 
 ### 数据存放
 
-所有数据在 `data/app.db`（SQLite 单文件），上传的教学资源在 `data/resources/`。删除 `data/` 目录后重启即为空库：只有管理员账号，班级与学生需通过名册导入。
+所有数据在 `data/app.db`（SQLite 单文件），上传的教学资源在 `data/resources/`，题目图片在 `data/media/`（按内容哈希去重）。删除 `data/` 目录后重启即为空库：只有管理员账号，班级与学生需通过名册导入。
 
 ---
 
@@ -243,6 +243,8 @@ pnpm smoke
 
 真实试卷格式会保留「大题」结构：材料（含图片、表格）在示例卷里由该组小题共用，学生端与批改台只展示一次；
 `选填题` / `匹配题` 按填空处理，`编程题` 没有测试点时由教师按参考代码评分。
+
+Word 里的内联图片会随题目一起导入，大题材料中的图片也会保留。图片在导入时提取到 `data/media/`（按内容哈希去重），题干只保存图片地址；导入预览、题目列表、试卷预览和学生答题页都会正常显示，题目列表里可以直接看到缩略图。手动新增或编辑题目时，也可以上传图片，编辑题干时支持直接粘贴截图。
 多选支持「漏选每个扣 X 分」，填空支持「每空 M 分 / 第一空 A 分，第二空 B 分」，标了「言之有理即给分」的空自动转人工评分。
 
 ### 4.1 模板格式：最小规则
@@ -399,13 +401,14 @@ yby/
 │  ├─ serialize.ts          # 行 → DTO
 │  ├─ papers.ts             # 试卷资产：快照、版本、使用记录、从资产建考试
 │  ├─ resources.ts          # 教学资源：内置模板登记、文件读取
+│  ├─ media.ts              # 题目图片：data URI 提取、内容哈希落盘
 │  ├─ import/docx.ts        # Word 解析（模板格式 + 格式分发）
 │  ├─ import/paper.ts       # 真实试卷格式解析（综合题材料 + 参考答案合并）
 │  ├─ import/html.ts        # mammoth → HTML 块 的公共工具
 │  ├─ import/students.ts    # Excel / CSV 学生名册解析与模板生成
 │  ├─ runner/run.ts         # Python / Node 执行器
 │  ├─ grading/worker.ts     # 评分队列 worker
-│  └─ routes/               # auth / admin / teacher / classes / analytics / papers / resources / student
+│  └─ routes/               # auth / admin / teacher / classes / analytics / papers / resources / media / student
 ├─ shared/                  # 前后端共用类型与纯函数判分
 │  ├─ types.ts
 │  └─ grading.ts
@@ -505,6 +508,8 @@ yby/
 | PATCH/DELETE | `/api/teacher/students/:id` | 编辑 / 停用或删除学生 |
 | GET | `/api/teacher/resources` | 教学资源列表（`?includeInactive=1` 含已停用） |
 | POST | `/api/teacher/resources` | 上传教学资源（multipart） |
+| POST | `/api/teacher/media` | 上传单题配图（multipart，PNG/JPG/GIF/WebP/BMP） |
+| GET | `/api/media/:name` | 读取题目图片（内容哈希文件名，长期缓存） |
 | PATCH/DELETE | `/api/teacher/resources/:id` | 修改说明 / 停用或删除资源 |
 | GET | `/api/teacher/resources/:id/download` | 明确下载资源并累计下载次数 |
 | GET | `/api/teacher/papers` | 试卷资产列表（`?status=active` 或 `?status=archived`） |

@@ -9,3 +9,17 @@
 .paper-edit-html { min-height: 82px; width: 100%; overflow-x: auto; padding: 10px 13px; border: 1px solid var(--ui-border-default); border-radius: var(--ui-radius-md); background: var(--ui-surface-subtle); }
 .paper-edit-html:focus-visible { outline: 2px solid var(--ui-action-primary); outline-offset: 1px; }
 .paper-edit-option { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; align-items: center; }
+
+/* 题目列表里的图片缩略图：让老师导入后能直接确认图片是否保留 */
+.paper-stem-cell { display: grid; gap: 7px; min-width: 0; }
+.paper-stem-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.paper-stem-thumb { border: 1px solid var(--ui-border-default); border-radius: 7px; background: var(--ui-surface-subtle); object-fit: cover; }
+.paper-stem-thumb .ant-image-img { width: 56px; height: 42px; object-fit: cover; }
+.paper-stem-more { color: var(--ui-content-tertiary); font-size: 12px; }
+
+/* 新增/编辑题目时上传的配图 */
+.paper-image-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.paper-image-item { position: relative; }
+.paper-image-item .ant-image-img { width: 92px; height: 68px; object-fit: cover; border: 1px solid var(--ui-border-default); border-radius: 8px; background: var(--ui-surface-subtle); }
+.paper-image-remove { position: absolute; top: 3px; right: 3px; }
+.paper-image-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -1,19 +1,37 @@
 import { memo, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Upload } from 'antd';
+import { PictureOutlined } from '@ant-design/icons';
 import type { AnswerSpec, QuestionTeacher } from '../../../shared/types';
 import { patch } from '../../api';
 import { TypeTag } from '../../ui';
+import { IMAGE_ACCEPT, uploadQuestionImage } from './image-upload';
 
-const EditableHtml = memo(function EditableHtml({ label, initial, target }: { label: string; initial: string; target: React.RefObject<HTMLDivElement | null> }) {
+const EditableHtml = memo(function EditableHtml({ label, initial, target, onPasteImages, onSelectionChange }: {
+  label: string;
+  initial: string;
+  target: React.RefObject<HTMLDivElement | null>;
+  onPasteImages?: (files: File[]) => void;
+  onSelectionChange?: () => void;
+}) {
   return <div className="paper-edit-field">
     <span className="paper-edit-label">{label}</span>
     <div className="paper-edit-html prose-question" ref={target} role="textbox" aria-label={label} aria-multiline="true"
       contentEditable suppressContentEditableWarning dangerouslySetInnerHTML={{ __html: initial }}
       onPaste={(event) => {
+        const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
+        if (files.length && onPasteImages) {
+          event.preventDefault();
+          onPasteImages(files);
+          return;
+        }
         event.preventDefault();
         const text = event.clipboardData.getData('text/plain');
         document.execCommand('insertText', false, text);
-      }} onDrop={(event) => event.preventDefault()} />
+      }}
+      onMouseUp={onSelectionChange}
+      onKeyUp={onSelectionChange}
+      onBlur={onSelectionChange}
+      onDrop={(event) => event.preventDefault()} />
   </div>;
 });
 
@@ -24,7 +42,9 @@ export function QuestionEditor({ question, onCancel, onSaved }: {
   const explanation = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
+  const stemRange = useRef<Range | null>(null);
   const [score, setScore] = useState<number | null>(question.score);
   const [options, setOptions] = useState(question.options);
   const original = question.answer;
@@ -32,6 +52,44 @@ export function QuestionEditor({ question, onCancel, onSaved }: {
   const [truth, setTruth] = useState(original?.kind === 'bool' ? original.value : undefined);
   const [reference, setReference] = useState(original?.kind === 'reference' ? original.text : '');
   const [blanks, setBlanks] = useState(original?.kind === 'fill' ? original.blanks.map((list) => list.join('\n')) : ['']);
+
+  function saveStemRange() {
+    const selection = window.getSelection();
+    if (!stem.current || !selection?.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if (stem.current.contains(range.commonAncestorContainer)) stemRange.current = range.cloneRange();
+  }
+
+  function insertStemImage(url: string) {
+    const editor = stem.current;
+    if (!editor) return;
+    editor.focus();
+    const selection = window.getSelection();
+    const range = stemRange.current;
+    if (selection && range && editor.contains(range.commonAncestorContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.execCommand('insertImage', false, url);
+    } else {
+      const image = document.createElement('img');
+      image.src = url;
+      image.alt = '题目图片';
+      editor.appendChild(image);
+    }
+    saveStemRange();
+  }
+
+  async function addImage(file: File) {
+    setError('');
+    setUploadingImage(true);
+    try {
+      insertStemImage(await uploadQuestionImage(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '图片上传失败，请重试。');
+    } finally {
+      setUploadingImage(false);
+    }
+  }
 
   async function save() {
     if (busy.current || !stem.current || !explanation.current) return;
@@ -70,8 +128,26 @@ export function QuestionEditor({ question, onCancel, onSaved }: {
     okText="保存题目" confirmLoading={saving} onOk={() => void save()} onCancel={() => { if (!busy.current) onCancel(); }}
     mask={{ closable: !saving }} keyboard={!saving} styles={{ body: { maxHeight: '64vh', overflowY: 'auto', paddingInlineEnd: 4 } }}>
     <div className="paper-edit-fields">
-      <EditableHtml label="题干" initial={question.stemHtml} target={stem} />
-      <span className="text-xs text-ui-secondary">可直接修改文字，原有图片和表格会保留，也可选中删除。</span>
+      <EditableHtml
+        label="题干"
+        initial={question.stemHtml}
+        target={stem}
+        onPasteImages={(files) => { saveStemRange(); if (files[0]) void addImage(files[0]); }}
+        onSelectionChange={saveStemRange}
+      />
+      <div className="paper-image-bar">
+        <Upload
+          accept={IMAGE_ACCEPT}
+          showUploadList={false}
+          beforeUpload={(file) => {
+            void addImage(file);
+            return Upload.LIST_IGNORE;
+          }}
+        >
+          <Button size="small" icon={<PictureOutlined />} loading={uploadingImage} onMouseDown={saveStemRange}>插入图片</Button>
+        </Upload>
+        <span className="text-xs text-ui-secondary">可直接粘贴截图；原有图片和表格会保留，选中后可删除。</span>
+      </div>
       <Form.Item label="分值" className="!mb-0"><InputNumber aria-label="分值" min={0.01} max={200} value={score} onChange={setScore} /></Form.Item>
       {question.type === 'single' || question.type === 'multiple' ? <div className="paper-edit-field">
         <span className="paper-edit-label">选项与参考答案</span>

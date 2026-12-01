@@ -14,6 +14,12 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
+export function imageSources(html: string): string[] {
+  return [...html.matchAll(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)]
+    .map((match) => match[1] ?? match[2] ?? '')
+    .filter(Boolean);
+}
+
 const TYPE_LABEL: Record<QuestionType, string> = {
   single: '单选题',
   multiple: '多选题',

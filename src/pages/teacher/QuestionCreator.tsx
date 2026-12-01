@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Input, InputNumber, Modal, Radio, Select } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Image, Input, InputNumber, Modal, Radio, Select, Upload } from 'antd';
+import { DeleteOutlined, PictureOutlined, PlusOutlined } from '@ant-design/icons';
 import type { AnswerSpec, Option, QuestionTeacher, QuestionType } from '../../../shared/types';
 import { post } from '../../api';
 import { TypeTag } from '../../ui';
+import { IMAGE_ACCEPT, uploadQuestionImage } from './image-upload';
 
 const DEFAULT_OPTIONS: Option[] = [
   { key: 'A', text: '' },
@@ -52,6 +53,8 @@ export function QuestionCreator({
   const [type, setType] = useState<QuestionType>('single');
   const [score, setScore] = useState<number | null>(5);
   const [stem, setStem] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [options, setOptions] = useState<Option[]>(DEFAULT_OPTIONS);
   const [correctKeys, setCorrectKeys] = useState<string[]>([]);
   const [truth, setTruth] = useState(true);
@@ -96,10 +99,23 @@ export function QuestionCreator({
     setCorrectKeys((current) => checked ? [...new Set([...current, key])] : current.filter((item) => item !== key));
   }
 
+  async function addImage(file: File) {
+    setError('');
+    setUploadingImage(true);
+    try {
+      const url = await uploadQuestionImage(file);
+      setImages((current) => [...current, url]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '图片上传失败，请重试。');
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   async function submit() {
     if (saving) return;
     setError('');
-    if (!stem.trim()) { setError('请填写题干。'); return; }
+    if (!stem.trim() && !images.length) { setError('请填写题干或上传图片。'); return; }
     if (score == null || score <= 0) { setError('请填写大于 0 的分值。'); return; }
 
     let answer: AnswerSpec = { kind: 'none' };
@@ -129,7 +145,7 @@ export function QuestionCreator({
     try {
       const result = await post<{ ok: true; question: QuestionTeacher }>(`/api/teacher/exams/${examId}/questions`, {
         type,
-        stemHtml: textToHtml(stem),
+        stemHtml: `${textToHtml(stem)}${images.map((url) => `<p><img src="${escapeHtml(url)}" alt="题目图片" /></p>`).join('')}`,
         score,
         options: payloadOptions,
         answer,
@@ -180,6 +196,40 @@ export function QuestionCreator({
           </span>
           <Input.TextArea rows={4} value={stem} onChange={(event) => setStem(event.target.value)} placeholder="输入题目内容；换行会保留。" />
         </label>
+
+        <div className="grid gap-2">
+          <div className="paper-image-bar">
+            <Upload
+              accept={IMAGE_ACCEPT}
+              showUploadList={false}
+              beforeUpload={(file) => {
+                void addImage(file);
+                return Upload.LIST_IGNORE;
+              }}
+            >
+              <Button size="small" icon={<PictureOutlined />} loading={uploadingImage}>上传图片</Button>
+            </Upload>
+            <span className="text-[11.5px] text-ui-tertiary">图片会显示在题干下方；支持 PNG / JPG / GIF / WebP，单张不超过 10MB。</span>
+          </div>
+          {images.length ? (
+            <div className="paper-image-list">
+              {images.map((url, index) => (
+                <div className="paper-image-item" key={`${url}-${index}`}>
+                  <Image src={url} alt={`题干图片 ${index + 1}`} width={92} height={68} preview />
+                  <Button
+                    className="paper-image-remove"
+                    size="small"
+                    type="primary"
+                    danger
+                    icon={<DeleteOutlined />}
+                    aria-label={`删除图片 ${index + 1}`}
+                    onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         {isChoice(type) ? (
           <div className="grid gap-2">

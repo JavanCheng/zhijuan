@@ -23,7 +23,14 @@ export function sanitize(html: string): string {
     allowedSchemes: ['data'],
     allowProtocolRelative: false,
     allowedSchemesByTag: { img: ['data'] },
-    exclusiveFilter: (frame) => frame.tag === 'img' && !/^data:image\/(?:png|jpeg|gif|webp|bmp);base64,[a-z0-9+/]+=*$/i.test(frame.attribs.src ?? ''),
+    exclusiveFilter: (frame) => {
+      if (frame.tag !== 'img') return false;
+      const src = frame.attribs.src ?? '';
+      return !(
+        /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,[a-z0-9+/]+=*$/i.test(src) ||
+        /^\/api\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp|bmp)$/i.test(src)
+      );
+    },
     transformTags: {
       b: 'strong',
       i: 'em',
