@@ -188,6 +188,30 @@
 
 看板数据全部由服务端按当前筛选口径计算，前端只负责渲染 ECharts 选项；学生筛选与班级筛选可以叠加。
 
+### 3.7 教师 AI 配置
+
+```text
+教师 /teacher/ai
+  → GET    /teacher/ai/config      读取自己的服务商、地址、模型与 Key 末四位
+  → PUT    /teacher/ai/config      保存配置（API Key 可选，留空沿用旧 Key）
+  → POST   /teacher/ai/test        测试连接；可提交未保存的表单值
+  → DELETE /teacher/ai/config      清除配置
+
+其他 AI 功能
+  → callTeacherModel(teacherId, messages, options)
+       → resolveAiConfig(teacherId) 解密 Key
+       → POST <baseUrl>/chat/completions（OpenAI 兼容）
+```
+
+设计取舍：
+
+- **按教师隔离**：`teacher_ai_configs.teacher_id` 是主键，每位教师只读写自己的配置；管理员没有读取 Key 的接口。
+- **Key 不明文落库**：API Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口和页面只返回末四位提示，保存/测试都不回显 Key。
+- **统一调用入口**：其他功能只依赖 `callTeacherModel`，不直接拼 HTTP 或读表；未配置时返回可展示的「请先在 AI 设置中配置」错误。
+- **兼容优先**：服务商只是地址和模型的预设，实际统一走 OpenAI Chat Completions；支持 Ollama、vLLM、学校自建网关等。
+- **测试连接**：发送一条最小对话请求，失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
+- **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。
+
 ---
 
 ## 4. 数据模型
@@ -207,6 +231,7 @@
 | `paper_versions` | paper_id, version, content_json, content_hash, question_count, total_score | 不可变内容快照；内容哈希用于避免重复版本 |
 | `paper_usages` | paper_id, paper_version_id, exam_id, teacher_id | 哪场考试用了试卷的哪个版本，UNIQUE(exam_id) |
 | `teaching_resources` | title, category, file_name, storage_kind, builtin_key, storage_name, download_count, is_active | 内置模板与教师上传资源；内置资源删除为停用 |
+| `teacher_ai_configs` | teacher_id, provider, base_url, model, api_key_cipher, api_key_hint, last_test_* | 每位教师自己的模型服务；Key 加密存储，仅返回末四位 |
 
 约定：
 

@@ -17,6 +17,7 @@ import { classRoutes } from './routes/classes.ts';
 import { paperRoutes } from './routes/papers.ts';
 import { resourceRoutes } from './routes/resources.ts';
 import { mediaRoutes } from './routes/media.ts';
+import { aiRoutes } from './routes/ai.ts';
 import { startGradingWorker } from './grading/worker.ts';
 import { runtimeStatus } from './runner/run.ts';
 import { seedTeachingResources } from './resources.ts';
@@ -58,6 +59,7 @@ await app.register(classRoutes, { prefix: '/api' });
 await app.register(paperRoutes, { prefix: '/api' });
 await app.register(resourceRoutes, { prefix: '/api' });
 await app.register(mediaRoutes, { prefix: '/api' });
+await app.register(aiRoutes, { prefix: '/api' });
 await app.register(studentRoutes, { prefix: '/api' });
 
 app.get('/api/health', async () => ({

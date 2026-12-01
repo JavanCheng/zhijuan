@@ -5,7 +5,7 @@
 
 导入过的试卷会沉淀为**版本化试卷资产**，可以跨考试复用、追溯使用记录；题目模板、名册模板与教研材料统一收在**教学资源**中，点击资源先看说明，需要时再明确下载。
 
-> 当前版本：v0.6（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
+> 当前版本：v0.7（单机 / 局域网形态，无需数据库服务、无需 Docker、无需外网）
 
 **技术栈**：React 19 + antd v6 + Tailwind CSS v4 + ECharts 6 + Vite ｜ Fastify 5 + TypeScript ｜ SQLite（node:sqlite）｜ Excel（xlsx）名册导入 ｜ 内置 Python 运行时
 
@@ -100,6 +100,7 @@
 | 成绩发布 | 发布后学生可见每题得分、参考答案、解析 |
 | 学情看板 | ECharts 图表：成绩分布、班级对比、学生对比、逐题得分率、历次趋势；支持多班级 / 多学生筛选 |
 | 学生画像 | 单名学生历次成绩走势、班级排名、最近一次逐题得分与班级平均对比 |
+| AI 设置 | 教师配置自己的 OpenAI 兼容模型服务（地址、模型、API Key），Key 加密保存，支持连接测试，后续 AI 功能统一复用 |
 
 ### 学生端
 
@@ -170,7 +171,7 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 
 ### 数据存放
 
-所有数据在 `data/app.db`（SQLite 单文件），上传的教学资源在 `data/resources/`，题目图片在 `data/media/`（按内容哈希去重）。删除 `data/` 目录后重启即为空库：只有管理员账号，班级与学生需通过名册导入。
+所有数据在 `data/app.db`（SQLite 单文件），上传的教学资源在 `data/resources/`，题目图片在 `data/media/`（按内容哈希去重）。教师 AI 配置里的 API Key 使用 AES-256-GCM 加密后存放，页面和接口只返回末四位提示；加密密钥来自 `data/.secret`，备份或迁移时需一并保留，否则已保存的 Key 无法解密。删除 `data/` 目录后重启即为空库：只有管理员账号，班级与学生需通过名册导入。
 
 ---
 
@@ -342,7 +343,21 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 ---
 
-## 5. 评分规则
+## 5. AI 设置
+
+教师端左侧 **AI 设置** 用于配置教师自己的模型服务，当前支持任何兼容 OpenAI Chat Completions 的服务。
+
+1. 选择服务商：DeepSeek、OpenAI、通义千问、Kimi、智谱、硅基流动，或「自定义 / 本地模型」。
+2. 填写 API 地址：填到 `/v1` 这一层即可，系统会自动补全 `/chat/completions`；填完整地址也可以。
+3. 填写模型 ID 和 API Key，先点 **测试连接** 确认可用，再点 **保存配置**。
+4. 配置保存后，后续 AI 功能通过服务端的 `callTeacherModel(teacherId, messages)` 统一调用，不需要每个功能重复填 Key。
+
+- 每位教师独立配置，互不影响；管理员也看不到完整 API Key。
+- API Key 使用 AES-256-GCM 加密存放在本机数据库，页面和接口只返回末四位提示。
+- 支持学校自建网关和本地模型，例如 Ollama 的 `http://127.0.0.1:11434/v1`，只要接口兼容 OpenAI Chat Completions。
+- 「测试连接」只发送一条最小对话请求，不会写入学生数据；表单未保存时也可以先测试。
+
+## 6. 评分规则
 
 - **归一化**：填空与简答比对前做 NFKC（全角→半角）、空白折叠、去首尾空格、忽略大小写；填空题再忽略全部空白比一次（`event = "x"` 与 `event="x"` 等价）。
 - **选择题**：单选严格相等；多选默认「全对得分」，参考答案标了「漏选每个扣 X 分」时，只漏选（没选错）按漏选个数扣分，选了错误选项记 0 分。
@@ -358,7 +373,7 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 ---
 
-## 6. 代码运行时
+## 7. 代码运行时
 
 ### 支持语言
 
@@ -389,7 +404,7 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 ---
 
-## 7. 项目结构
+## 8. 项目结构
 
 ```text
 yby/
@@ -402,21 +417,23 @@ yby/
 │  ├─ papers.ts             # 试卷资产：快照、版本、使用记录、从资产建考试
 │  ├─ resources.ts          # 教学资源：内置模板登记、文件读取
 │  ├─ media.ts              # 题目图片：data URI 提取、内容哈希落盘
+│  ├─ ai.ts                 # 教师 AI 配置：加密存储、连接测试、统一模型调用
 │  ├─ import/docx.ts        # Word 解析（模板格式 + 格式分发）
 │  ├─ import/paper.ts       # 真实试卷格式解析（综合题材料 + 参考答案合并）
 │  ├─ import/html.ts        # mammoth → HTML 块 的公共工具
 │  ├─ import/students.ts    # Excel / CSV 学生名册解析与模板生成
 │  ├─ runner/run.ts         # Python / Node 执行器
 │  ├─ grading/worker.ts     # 评分队列 worker
-│  └─ routes/               # auth / admin / teacher / classes / analytics / papers / resources / media / student
+│  └─ routes/               # auth / admin / teacher / classes / analytics / papers / resources / media / ai / student
 ├─ shared/                  # 前后端共用类型与纯函数判分
 │  ├─ types.ts
-│  └─ grading.ts
+│  ├─ grading.ts
+│  └─ ai.ts                 # AI 服务商预设、配置与测试类型
 ├─ src/                     # React 前端
 │  ├─ charts/               # ECharts 按需注册与通用图表组件
 │  ├─ pages/Login.tsx       # 入口选择 / 管理员登录 / 教师登录 / 学生登录
 │  ├─ pages/admin/          # 管理员工作台（教师账号管理）
-│  ├─ pages/teacher/        # 考试、试卷库、批改、学情看板、班级管理、教学资源、学生画像
+│  ├─ pages/teacher/        # 考试、试卷库、批改、学情看板、班级管理、教学资源、AI 设置、学生画像
 │  ├─ pages/student/        # 考试列表、作答、成绩
 │  ├─ ui.tsx / styles.css   # antd 主题、布局与全局样式
 │  └─ api.ts / auth.tsx / format.ts
@@ -437,7 +454,7 @@ yby/
 
 ---
 
-## 8. 常用命令
+## 9. 常用命令
 
 | 命令 | 作用 |
 | --- | --- |
@@ -447,6 +464,7 @@ yby/
 | `pnpm typecheck` | TypeScript 全量类型检查 |
 | `pnpm template` | 重新生成 Word 模板（需 python-docx） |
 | `pnpm import:test` | 只测 Word 解析（打印每题解析结果） |
+| `pnpm ai:check` | AI 配置自检：加密落库、连接测试、错误 Key、按教师隔离（内置 mock，不访问外网） |
 | `node scripts/e2e-real-paper.mjs` | 真实卷端到端校验：导入两份 docx → 发布 → 作答 → 自动判分（临时库，不影响 `data/app.db`） |
 | `node scripts/visual-check-real-paper.mjs` | 真实卷浏览器视觉校验（导入预览、学生答题、批改台、成绩页），截图输出到 `shots/real-paper/` |
 | `pnpm demo:data` | 可选：生成 3 场历史考试与成绩，用于体验学情看板（需先有含题目的考试与导入的学生） |
@@ -457,7 +475,7 @@ yby/
 | `node scripts/analytics-check.mjs` | 登录/看板/班级管理 + 响应式视觉巡检（输出截图到 `audit/`，建议先运行 `pnpm demo:data`） |
 | `pwsh scripts/demo-setup.ps1` | 空库时生成一场示例考试 |
 
-多层自检覆盖不同风险：`pnpm typecheck` 管类型；`pnpm import:test` 管 Word 解析（模板格式与真实试卷格式都覆盖）；`node scripts/e2e-real-paper.mjs` 管真实卷导入与部分分判分；`pnpm smoke` 管接口、判分链路与看板接口；`node scripts/ui-check.mjs` 用真实浏览器跑完「发布 → 作答 → 自动评分 → 人工改分 → 发布成绩」并截图；`node scripts/analytics-check.mjs` 管双登录入口、班级管理、看板图表、筛选、学生画像与移动端布局。
+多层自检覆盖不同风险：`pnpm typecheck` 管类型；`pnpm import:test` 管 Word 解析（模板格式与真实试卷格式都覆盖）；`node scripts/e2e-real-paper.mjs` 管真实卷导入与部分分判分；`pnpm ai:check` 管 AI 配置加密与连接测试；`pnpm smoke` 管接口、判分链路与看板接口；`node scripts/ui-check.mjs` 用真实浏览器跑完「发布 → 作答 → 自动评分 → 人工改分 → 发布成绩」并截图；`node scripts/analytics-check.mjs` 管双登录入口、班级管理、看板图表、筛选、学生画像与移动端布局。
 
 环境变量：
 
@@ -471,7 +489,7 @@ yby/
 
 ---
 
-## 9. 接口一览
+## 10. 接口一览
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -512,6 +530,10 @@ yby/
 | GET | `/api/media/:name` | 读取题目图片（内容哈希文件名，长期缓存） |
 | PATCH/DELETE | `/api/teacher/resources/:id` | 修改说明 / 停用或删除资源 |
 | GET | `/api/teacher/resources/:id/download` | 明确下载资源并累计下载次数 |
+| GET | `/api/teacher/ai/config` | 读取当前教师的 AI 配置（不返回完整 Key） |
+| PUT | `/api/teacher/ai/config` | 保存服务商、地址、模型与 API Key |
+| POST | `/api/teacher/ai/test` | 测试连接；可先用未保存的表单值测试 |
+| DELETE | `/api/teacher/ai/config` | 清除当前教师的 AI 配置 |
 | GET | `/api/teacher/papers` | 试卷资产列表（`?status=active` 或 `?status=archived`） |
 | GET | `/api/teacher/papers/:id` | 试卷资产详情（当前内容、版本、使用记录） |
 | POST | `/api/teacher/papers/from-exam` | 把考试沉淀为试卷资产 |
@@ -532,7 +554,7 @@ yby/
 
 ---
 
-## 10. 已知限制
+## 11. 已知限制
 
 - 单进程部署，未做并发压测；评分 worker 串行执行（一个测试点跑完再跑下一个）。
 - 代码执行无容器隔离，见「安全边界」。
@@ -550,7 +572,7 @@ yby/
 - 倒计时到点自动提交依赖学生页面仍打开；服务端以提交时间为准做兜底校验。
 - 未启用 HTTPS；局域网内认证 Cookie 明文传输（内网场景可接受，公网需加 TLS）。
 
-## 11. 后续路线
+## 12. 后续路线
 
 1. 代码沙箱升级为 Docker（`--network none`、只读根、内存/CPU/PID 限制）。
 2. 支持 C++/Java（镜像与编译链路）。

@@ -12,6 +12,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   RightOutlined,
+  RobotOutlined,
   TeamOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons';
@@ -32,6 +33,7 @@ import { TeacherSubmission } from './pages/teacher/Submission';
 import { TeacherClasses } from './pages/teacher/Classes';
 import { TeacherPapers } from './pages/teacher/Papers';
 import { TeacherResources } from './pages/teacher/Resources';
+import { TeacherAiSettings } from './pages/teacher/AiSettings';
 import { StudentHome } from './pages/student/Home';
 import { StudentExam } from './pages/student/Exam';
 import { StudentResult } from './pages/student/Result';
@@ -50,6 +52,7 @@ const TEACHER_NAV = [
   { to: '/teacher/analytics', end: false, label: '学情看板', icon: <BarChartOutlined /> },
   { to: '/teacher/classes', end: false, label: '班级管理', icon: <TeamOutlined /> },
   { to: '/teacher/resources', end: false, label: '教学资源', icon: <FolderOpenOutlined /> },
+  { to: '/teacher/ai', end: false, label: 'AI 设置', icon: <RobotOutlined /> },
 ];
 
 function teacherSection(pathname: string): string {
@@ -57,6 +60,7 @@ function teacherSection(pathname: string): string {
   if (pathname.startsWith('/teacher/analytics')) return '学情看板';
   if (pathname.startsWith('/teacher/classes')) return '班级管理';
   if (pathname.startsWith('/teacher/resources')) return '教学资源';
+  if (pathname.startsWith('/teacher/ai')) return 'AI 设置';
   if (/^\/teacher\/exam\/\d+\/grading/.test(pathname)) return '批改与出分';
   if (/^\/teacher\/exam\/\d+/.test(pathname)) return '试卷详情';
   if (/^\/teacher\/submission\/\d+/.test(pathname)) return '单份批改';
@@ -167,7 +171,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
           <div className="sider-section-label">{admin ? '系统管理' : '教学工作台'}</div>
           <nav className="sider-nav" aria-label="主要导航">
             {navigation.map((item) => {
-              const onTeacherExam = item.to === '/teacher' && !['试卷库', '学情看板', '班级管理', '教学资源'].includes(section);
+              const onTeacherExam = item.to === '/teacher' && !['试卷库', '学情看板', '班级管理', '教学资源', 'AI 设置'].includes(section);
               return (
                 <UiTooltip key={item.to} title={!mobile && collapsed ? item.label : null} placement="right">
                   <NavLink to={item.to} end={item.end} aria-label={item.label} onClick={closeOverlay}
@@ -181,7 +185,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
             })}
           </nav>
           <div className="flex-1" />
-          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.6 · 管理员工作台' : 'v0.6 · 局域网版'}</div></div>
+          <div className="sider-footer"><div className="px-1 text-[10.5px] tracking-wide text-ui-tertiary">{admin ? 'v0.7 · 管理员工作台' : 'v0.7 · 局域网版'}</div></div>
         </div>
       </aside>
       <Layout className="app-main" inert={overlayOpen}>
@@ -286,6 +290,7 @@ export function App() {
         <Route path="classes" element={<TeacherClasses />} />
         <Route path="papers" element={<TeacherPapers />} />
         <Route path="resources" element={<TeacherResources />} />
+        <Route path="ai" element={<TeacherAiSettings />} />
         <Route path="exam/:id" element={<TeacherExam />} />
         <Route path="exam/:id/grading" element={<TeacherGrading />} />
         <Route path="submission/:id" element={<TeacherSubmission />} />

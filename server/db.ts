@@ -189,6 +189,21 @@ CREATE TABLE IF NOT EXISTS teaching_resources (
   updated_at TEXT NOT NULL
 );
 
+/* ── 教师 AI 配置：每家教师自己的模型服务，API Key 加密保存 ───── */
+CREATE TABLE IF NOT EXISTS teacher_ai_configs (
+  teacher_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL DEFAULT 'custom',
+  base_url TEXT NOT NULL,
+  model TEXT NOT NULL,
+  api_key_cipher TEXT NOT NULL,
+  api_key_hint TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_test_at TEXT,
+  last_test_ok INTEGER,
+  last_test_message TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_questions_exam ON questions(exam_id, seq);
 CREATE INDEX IF NOT EXISTS idx_answers_submission ON answers(submission_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_exam ON submissions(exam_id);

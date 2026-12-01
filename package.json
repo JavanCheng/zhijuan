@@ -1,6 +1,6 @@
 {
   "name": "zhijuan",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "智卷 · 在线测评系统（管理员端 + 教师端 + 学生端）",
@@ -15,7 +15,8 @@
     "visual:paper": "node scripts/visual-check-real-paper.mjs",
     "demo:data": "node scripts/seed-demo.mjs",
     "demo:reset": "node scripts/seed-demo.mjs --force",
-    "smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1"
+    "smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1",
+    "ai:check": "node scripts/ai-config-check.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
