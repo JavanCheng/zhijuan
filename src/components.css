@@ -22,25 +22,23 @@
 .ant-btn.ant-btn-color-primary.ant-btn-variant-solid:not(:disabled, .ant-btn-disabled):active { background: var(--ui-action-primary-pressed); }
 .ant-btn.ant-btn:disabled, .ant-btn.ant-btn-disabled { color: var(--ui-content-disabled); transition: none; }
 
-:where(a, button, input, textarea, select, summary, [role='tab'], [role='menuitem'], [tabindex]):focus-visible,
+:where(a, button, summary, [role='tab'], [role='menuitem'], [tabindex]):focus-visible,
 .ant-btn.ant-btn:focus-visible, .ant-dropdown-menu-item.ant-dropdown-menu-item:focus-visible {
   outline: 1px solid var(--ui-state-focus);
   outline-offset: -2px;
 }
 .ant-btn.ant-btn-variant-solid:focus-visible { outline-color: var(--ui-content-on-action); }
 
-/* 所有文本类控件共用同一条 1px 内聚焦环；AntD v6 的 Select/Picker
-   默认还会叠一层 2px 外阴影，导致和 Input 的聚焦边框粗细不一致。 */
+/* 文本输入类控件聚焦时只改变 1px 边框颜色，不再额外描一圈 outline。
+   AntD v6 的 Select/Picker 还会叠一层 2px 外阴影，这里一起清掉。 */
 .ant-input.ant-input:focus,
 .ant-input-affix-wrapper:focus-within,
-.ant-input-affix-wrapper:has(input:focus-visible),
 .ant-input-number:focus-within,
 .ant-picker:focus-within,
 .ant-picker.ant-picker-focused,
 .ant-select:focus-within,
 .ant-select.ant-select-focused {
-  outline: 1px solid var(--ui-state-focus);
-  outline-offset: -2px;
+  outline: none;
   box-shadow: none !important;
 }
 .ant-input-affix-wrapper input:focus-visible,

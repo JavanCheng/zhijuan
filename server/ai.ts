@@ -1,9 +1,9 @@
 // 教师 AI 配置：加密保存 API Key，并对外提供统一的模型调用入口。
-// 其他功能只需要 callTeacherModel(teacherId, messages)，不必关心服务商与密钥。
+// 其他功能只需要 callTeacherModel(teacherId, messages)，不必关心地址与密钥。
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { get, nowIso, run } from './db.ts';
 import { cookieSecret } from './auth.ts';
-import type { AiConfigPublic, AiProvider, AiTestResult } from '../shared/ai.ts';
+import type { AiConfigPublic, AiTestResult } from '../shared/ai.ts';
 import { aiChatCompletionsUrl } from '../shared/ai.ts';
 
 export class AiConfigError extends Error {
@@ -12,7 +12,6 @@ export class AiConfigError extends Error {
 
 interface AiConfigRow {
   teacher_id: number;
-  provider: AiProvider;
   base_url: string;
   model: string;
   api_key_cipher: string;
@@ -25,7 +24,6 @@ interface AiConfigRow {
 }
 
 export interface AiResolvedConfig {
-  provider: AiProvider;
   baseUrl: string;
   model: string;
   apiKey: string;
@@ -98,7 +96,7 @@ export function buildAiConfig(input: AiResolvedConfig): AiResolvedConfig {
   const apiKey = input.apiKey.trim();
   if (!model) throw new AiConfigError('请填写模型名称');
   if (!apiKey) throw new AiConfigError('请填写 API Key');
-  return { provider: input.provider, baseUrl, model, apiKey };
+  return { baseUrl, model, apiKey };
 }
 
 function loadRow(teacherId: number): AiConfigRow | null {
@@ -107,7 +105,6 @@ function loadRow(teacherId: number): AiConfigRow | null {
 
 function rowToResolved(row: AiConfigRow): AiResolvedConfig {
   return {
-    provider: row.provider,
     baseUrl: row.base_url,
     model: row.model,
     apiKey: decryptSecret(row.api_key_cipher),
@@ -123,7 +120,6 @@ export function getPublicAiConfig(teacherId: number): AiConfigPublic | null {
   const row = loadRow(teacherId);
   if (!row) return null;
   return {
-    provider: row.provider,
     baseUrl: row.base_url,
     model: row.model,
     requestUrl: aiChatCompletionsUrl(row.base_url),
@@ -138,12 +134,11 @@ export function getPublicAiConfig(teacherId: number): AiConfigPublic | null {
 
 export function saveAiConfig(
   teacherId: number,
-  input: { provider: AiProvider; baseUrl: string; model: string; apiKey?: string },
+  input: { baseUrl: string; model: string; apiKey?: string },
 ): AiConfigPublic {
   const existing = loadRow(teacherId);
   const apiKey = input.apiKey?.trim() || (existing ? decryptSecret(existing.api_key_cipher) : '');
   const config = buildAiConfig({
-    provider: input.provider,
     baseUrl: input.baseUrl,
     model: input.model,
     apiKey,
@@ -155,7 +150,7 @@ export function saveAiConfig(
         last_test_at, last_test_ok, last_test_message)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
      ON CONFLICT(teacher_id) DO UPDATE SET
-       provider = excluded.provider,
+       provider = 'custom',
        base_url = excluded.base_url,
        model = excluded.model,
        api_key_cipher = excluded.api_key_cipher,
@@ -165,7 +160,7 @@ export function saveAiConfig(
        last_test_ok = NULL,
        last_test_message = NULL`,
     teacherId,
-    config.provider,
+    'custom',
     config.baseUrl,
     config.model,
     encryptSecret(config.apiKey),
@@ -297,5 +292,5 @@ export async function callTeacherModel(
 
 export function sameAiConfig(a: AiResolvedConfig | null, b: AiResolvedConfig | null): boolean {
   if (!a || !b) return a === b;
-  return a.provider === b.provider && a.baseUrl === b.baseUrl && a.model === b.model && a.apiKey === b.apiKey;
+  return a.baseUrl === b.baseUrl && a.model === b.model && a.apiKey === b.apiKey;
 }

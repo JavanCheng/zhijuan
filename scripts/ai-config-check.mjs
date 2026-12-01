@@ -98,7 +98,6 @@ try {
   check('初始没有配置', res.status === 200 && res.json.config === null);
 
   res = await api('PUT', '/teacher/ai/config', {
-    provider: 'custom',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1/`,
     model: 'mock-model',
     apiKey: 'sk-test-secret',
@@ -113,7 +112,6 @@ try {
   check('Key 加密落库', !!row && row.api_key_cipher.startsWith('v1.') && row.api_key_cipher !== 'sk-test-secret' && row.api_key_hint === '••••cret');
 
   res = await api('POST', '/teacher/ai/test', {
-    provider: 'custom',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     model: 'mock-model',
     apiKey: 'sk-test-secret',
@@ -124,7 +122,6 @@ try {
   check('测试状态已记录', res.json.config?.lastTestOk === true && Boolean(res.json.config?.lastTestAt));
 
   res = await api('PUT', '/teacher/ai/config', {
-    provider: 'custom',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     model: 'mock-model',
     apiKey: 'sk-wrong-secret',
@@ -134,7 +131,7 @@ try {
   res = await api('POST', '/teacher/ai/test', {});
   check('错误 Key 返回可读错误', res.json.result?.ok === false && res.json.result?.message.includes('401'), res.json.result?.message);
 
-  res = await api('PUT', '/teacher/ai/config', { provider: 'custom', baseUrl: 'not-a-url', model: 'x', apiKey: 'y' });
+  res = await api('PUT', '/teacher/ai/config', { baseUrl: 'not-a-url', model: 'x', apiKey: 'y' });
   check('非法地址被拒绝', res.status === 400);
 
   // 第二位教师：自己的配置为空

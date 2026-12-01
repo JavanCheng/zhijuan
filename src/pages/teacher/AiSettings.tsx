@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   App as AntApp,
-  AutoComplete,
   Button,
   Card,
   Input,
-  Select,
   Skeleton,
   Space,
 } from 'antd';
@@ -20,19 +18,9 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { api, del, post, put } from '../../api';
-import {
-  AI_PROVIDERS,
-  aiProviderPreset,
-  type AiConfigPublic,
-  type AiProvider,
-  type AiTestResult,
-} from '../../../shared/ai';
+import type { AiConfigPublic, AiTestResult } from '../../../shared/ai';
 import { formatDate } from '../../format';
 import { Page, PageHeader, Pill } from '../../ui';
-
-function providerLabel(provider: AiProvider): string {
-  return aiProviderPreset(provider).label;
-}
 
 function validateForm(baseUrl: string, model: string, apiKey: string, hasSavedKey: boolean): string | null {
   const value = baseUrl.trim();
@@ -54,9 +42,8 @@ export function TeacherAiSettings() {
   const [config, setConfig] = useState<AiConfigPublic | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [provider, setProvider] = useState<AiProvider>('deepseek');
-  const [baseUrl, setBaseUrl] = useState(aiProviderPreset('deepseek').baseUrl);
-  const [model, setModel] = useState(aiProviderPreset('deepseek').model);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -71,7 +58,6 @@ export function TeacherAiSettings() {
         if (!active) return;
         setConfig(result.config);
         if (result.config) {
-          setProvider(result.config.provider);
           setBaseUrl(result.config.baseUrl);
           setModel(result.config.model);
         }
@@ -85,18 +71,6 @@ export function TeacherAiSettings() {
     return () => { active = false; };
   }, []);
 
-  const preset = aiProviderPreset(provider);
-
-  function changeProvider(next: AiProvider) {
-    const previous = aiProviderPreset(provider);
-    const target = aiProviderPreset(next);
-    setProvider(next);
-    setError('');
-    setTestResult(null);
-    if (!baseUrl.trim() || baseUrl.trim() === previous.baseUrl) setBaseUrl(target.baseUrl);
-    if (!model.trim() || model.trim() === previous.model || previous.models.includes(model.trim())) setModel(target.model);
-  }
-
   async function save() {
     if (saving || testing) return;
     const invalid = validateForm(baseUrl, model, apiKey, Boolean(config?.hasApiKey));
@@ -105,7 +79,6 @@ export function TeacherAiSettings() {
     setError('');
     try {
       const result = await put<{ config: AiConfigPublic }>('/api/teacher/ai/config', {
-        provider,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -130,7 +103,6 @@ export function TeacherAiSettings() {
     setTestResult(null);
     try {
       const result = await post<{ result: AiTestResult; config: AiConfigPublic | null }>('/api/teacher/ai/test', {
-        provider,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -158,9 +130,8 @@ export function TeacherAiSettings() {
           setApiKey('');
           setTestResult(null);
           setError('');
-          setProvider('deepseek');
-          setBaseUrl(aiProviderPreset('deepseek').baseUrl);
-          setModel(aiProviderPreset('deepseek').model);
+          setBaseUrl('');
+          setModel('');
           void message.success('AI 配置已清除');
         } catch (err) {
           void message.error(err instanceof Error ? err.message : '清除失败，请重试。');
@@ -196,24 +167,12 @@ export function TeacherAiSettings() {
           {loading ? <Skeleton active paragraph={{ rows: 7 }} /> : (
             <div className="grid gap-4">
               <label className="grid gap-1.5">
-                <span className="text-[12.5px] font-medium text-ui-primary">服务商</span>
-                <Select
-                  value={provider}
-                  onChange={changeProvider}
-                  options={AI_PROVIDERS.map((item) => ({ value: item.id, label: item.label }))}
-                />
-                <span className="text-[11.5px] leading-5 text-ui-tertiary">
-                  {preset.note ?? '选择后会自动填入常用地址和模型，也可以修改。'}
-                </span>
-              </label>
-
-              <label className="grid gap-1.5">
                 <span className="text-[12.5px] font-medium text-ui-primary">API 地址</span>
                 <Input
                   value={baseUrl}
                   onChange={(event) => { setBaseUrl(event.target.value); setTestResult(null); }}
                   prefix={<LinkOutlined className="text-ui-tertiary" />}
-                  placeholder="https://api.deepseek.com/v1"
+                  placeholder="https://api.example.com/v1"
                   spellCheck={false}
                   autoComplete="off"
                 />
@@ -222,14 +181,14 @@ export function TeacherAiSettings() {
 
               <label className="grid gap-1.5">
                 <span className="text-[12.5px] font-medium text-ui-primary">模型名称</span>
-                <AutoComplete
+                <Input
                   value={model}
-                  onChange={(value) => { setModel(value); setTestResult(null); }}
-                  options={preset.models.map((value) => ({ value }))}
-                  placeholder="deepseek-chat"
-                  filterOption={(input, option) => String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())}
+                  onChange={(event) => { setModel(event.target.value); setTestResult(null); }}
+                  placeholder="模型名称"
+                  spellCheck={false}
+                  autoComplete="off"
                 />
-                <span className="text-[11.5px] leading-5 text-ui-tertiary">填写服务商提供的模型名称。</span>
+                <span className="text-[11.5px] leading-5 text-ui-tertiary">填写模型名称，具体以服务端接口要求为准。</span>
               </label>
 
               <label className="grid gap-1.5">
@@ -282,10 +241,6 @@ export function TeacherAiSettings() {
           <Card title="当前状态" extra={config ? <Pill tone={lastTestOk === false ? 'red' : lastTestOk ? 'green' : 'gray'}>{lastTestOk === false ? '上次测试失败' : lastTestOk ? '连接正常' : '尚未测试'}</Pill> : null}>
             {loading ? <Skeleton active paragraph={{ rows: 4 }} /> : config ? (
               <div className="grid gap-3 text-[12.5px]">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-ui-secondary">服务商</span>
-                  <span className="font-medium text-ui-primary">{providerLabel(config.provider)}</span>
-                </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-ui-secondary">模型</span>
                   <span className="max-w-[190px] truncate text-right font-medium text-ui-primary" title={config.model}>{config.model}</span>

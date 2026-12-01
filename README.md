@@ -100,7 +100,7 @@
 | 成绩发布 | 发布后学生可见每题得分、参考答案、解析 |
 | 学情看板 | ECharts 图表：成绩分布、班级对比、学生对比、逐题得分率、历次趋势；支持多班级 / 多学生筛选 |
 | 学生画像 | 单名学生历次成绩走势、班级排名、最近一次逐题得分与班级平均对比 |
-| AI 设置 | 教师配置自己的 OpenAI 兼容模型服务（地址、模型、API Key），Key 加密保存，支持连接测试，后续 AI 功能统一复用 |
+| AI 设置 | 教师配置自己的模型服务（接口地址、模型、API Key），Key 加密保存，支持连接测试，后续 AI 功能统一复用 |
 
 ### 学生端
 
@@ -347,14 +347,13 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 教师端左侧 **AI 设置** 用于配置教师自己的模型服务，当前支持任何兼容 OpenAI Chat Completions 的服务。
 
-1. 选择服务商：DeepSeek、OpenAI、通义千问、Kimi、智谱、硅基流动，或「自定义 / 本地模型」。
-2. 填写 API 地址：填到 `/v1` 这一层即可，系统会自动补全 `/chat/completions`；填完整地址也可以。
-3. 填写模型 ID 和 API Key，先点 **测试连接** 确认可用，再点 **保存配置**。
-4. 配置保存后，后续 AI 功能通过服务端的 `callTeacherModel(teacherId, messages)` 统一调用，不需要每个功能重复填 Key。
+1. 填写 API 地址：填到 `/v1` 这一层即可，系统会自动补全 `/chat/completions`；填完整地址也可以。
+2. 填写模型名称和 API Key，先点 **测试连接** 确认可用，再点 **保存配置**。
+3. 配置保存后，后续 AI 功能通过服务端的 `callTeacherModel(teacherId, messages)` 统一调用，不需要每个功能重复填写。
 
 - 每位教师独立配置，互不影响；管理员也看不到完整 API Key。
 - API Key 使用 AES-256-GCM 加密存放在本机数据库，页面和接口只返回末四位提示。
-- 支持学校自建网关和本地模型，例如 Ollama 的 `http://127.0.0.1:11434/v1`，只要接口兼容 OpenAI Chat Completions。
+- 支持任意兼容 OpenAI Chat Completions 的服务，例如学校自建网关、Ollama（`http://127.0.0.1:11434/v1`）、vLLM 等。
 - 「测试连接」只发送一条最小对话请求，不会写入学生数据；表单未保存时也可以先测试。
 
 ## 6. 评分规则
@@ -428,7 +427,7 @@ yby/
 ├─ shared/                  # 前后端共用类型与纯函数判分
 │  ├─ types.ts
 │  ├─ grading.ts
-│  └─ ai.ts                 # AI 服务商预设、配置与测试类型
+│  └─ ai.ts                 # AI 配置、请求地址与测试结果类型
 ├─ src/                     # React 前端
 │  ├─ charts/               # ECharts 按需注册与通用图表组件
 │  ├─ pages/Login.tsx       # 入口选择 / 管理员登录 / 教师登录 / 学生登录
@@ -531,7 +530,7 @@ yby/
 | PATCH/DELETE | `/api/teacher/resources/:id` | 修改说明 / 停用或删除资源 |
 | GET | `/api/teacher/resources/:id/download` | 明确下载资源并累计下载次数 |
 | GET | `/api/teacher/ai/config` | 读取当前教师的 AI 配置（不返回完整 Key） |
-| PUT | `/api/teacher/ai/config` | 保存服务商、地址、模型与 API Key |
+| PUT | `/api/teacher/ai/config` | 保存接口地址、模型与 API Key |
 | POST | `/api/teacher/ai/test` | 测试连接；可先用未保存的表单值测试 |
 | DELETE | `/api/teacher/ai/config` | 清除当前教师的 AI 配置 |
 | GET | `/api/teacher/papers` | 试卷资产列表（`?status=active` 或 `?status=archived`） |
