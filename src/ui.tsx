@@ -105,7 +105,7 @@ export function TypeTag({ type }: { type: QuestionType }) {
 }
 
 const EXAM_META: Record<ExamStatus, { label: string; tone: PillTone }> = {
-  draft: { label: '草稿', tone: 'gray' },
+  draft: { label: '未发布', tone: 'gray' },
   published: { label: '进行中', tone: 'green' },
   closed: { label: '已结束', tone: 'amber' },
 };

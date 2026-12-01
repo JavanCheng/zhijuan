@@ -81,7 +81,7 @@
 
 ### 教师端
 
-发布草稿考试时，先选择应考班级，也可以显式选择全校启用学生。系统会在发布时固定应考名单。结束考试时可按已保存答案收卷，或将未提交的草稿排除在成绩之外；考试结束并完成评分与人工复核后才能发布成绩。旧版已发布考试保留原访问范围。
+发布考试时，先选择应考班级，也可以显式选择全校启用学生。系统会在发布时固定应考名单。结束考试时可按已保存答案收卷，或将未提交的草稿排除在成绩之外；考试结束并完成评分与人工复核后才能发布成绩。旧版已发布考试保留原访问范围。
 
 名册导入须先预检再确认；学情看板可按当前筛选导出 CSV。可通过 `pnpm exec tsx scripts/exam-lifecycle-check.ts` 和 `pnpm exec tsx scripts/roster-preview-check.ts` 验证接口；构建后使用 `node scripts/exam-lifecycle-ui-check.mjs` 验证浏览器班级发布流程。
 
@@ -93,8 +93,8 @@
 | 试卷库 | 导入 Word 后自动沉淀试卷资产；保存版本、标签、学科/年级与使用记录，可从历史试卷直接新建考试 |
 | 教学资源 | 内置题目模板、名册模板、真实试卷样例；支持上传 Word / Excel / PDF / PPT / 图片等共享资源，先看详情再下载 |
 | Word 导入 | 上传 `.docx`，先解析预览、标出错误与警告，确认后再入库 |
-| 题目管理 | 查看六种题型、修改分值、删除题目、查看答案与测试点 |
-| 发布 / 结束 | 草稿 → 进行中 → 已结束 |
+| 题目管理 | 查看六种题型、手动新增题目、修改分值、删除题目、查看答案与测试点 |
+| 发布 / 结束 | 未发布 → 进行中 → 已结束 |
 | 批改台 | 学生列表、班级筛选、自动分、最终分、待校准题数，3 秒刷新 |
 | 逐题校准 | 改分 + 评语，改动写入审计日志；可一键确认全部自动分 |
 | 成绩发布 | 发布后学生可见每题得分、参考答案、解析 |
@@ -310,7 +310,7 @@ A. 键盘　　B. 显示器　　C. 鼠标　　D. 扫描仪
 
 ### 4.4 真实试卷格式（综合题 + 参考答案）
 
-试卷与参考答案分成两份 docx，一起拖进「导入 Word 试卷」即可自动合并：
+试卷与参考答案分成两份 docx，一起拖进「导入试卷」即可自动合并：
 
 ```text
 # 试卷 docx
@@ -486,9 +486,10 @@ yby/
 | POST | `/api/admin/teachers/:id/reset-password` | 重置密码为手机号 |
 | POST | `/api/admin/teachers/batch` | 批量启用 / 停用 |
 | GET/POST | `/api/teacher/exams` | 列表 / 新建 |
-| GET/PATCH/DELETE | `/api/teacher/exams/:id` | 详情 / 修改 / 删除草稿 |
+| GET/PATCH/DELETE | `/api/teacher/exams/:id` | 详情 / 修改 / 删除未发布考试 |
 | POST | `/api/teacher/exams/:id/import` | 解析 Word（multipart，可同时传试卷 + 参考答案；或 `{"sample":true}`） |
 | PUT | `/api/teacher/exams/:id/questions` | 整卷写入（覆盖） |
+| POST | `/api/teacher/exams/:id/questions` | 手动新增一道题（追加到卷末） |
 | PATCH/DELETE | `/api/teacher/questions/:id` | 改分 / 删题 |
 | POST | `/api/teacher/exams/:id/publish` | 发布 |
 | POST | `/api/teacher/exams/:id/close` | 结束 |
@@ -511,7 +512,7 @@ yby/
 | POST | `/api/teacher/papers/from-exam` | 把考试沉淀为试卷资产 |
 | POST | `/api/teacher/papers/:id/versions` | 从一场考试追加试卷版本 |
 | PATCH/DELETE | `/api/teacher/papers/:id` | 编辑信息 / 归档 / 删除从未使用的资产 |
-| POST | `/api/teacher/papers/:id/exams` | 从试卷资产新建考试草稿 |
+| POST | `/api/teacher/papers/:id/exams` | 从试卷资产新建未发布考试 |
 | POST | `/api/teacher/students/import` | 导入 `.xlsx/.xls/.csv` 名册（multipart） |
 | GET | `/api/teacher/analytics/meta` | 看板筛选项：考试、班级、学生 |
 | GET | `/api/teacher/analytics` | 学情看板数据（`examId`、`classIds`、`studentIds`） |

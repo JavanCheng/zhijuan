@@ -180,7 +180,7 @@ export function TeacherPapers() {
       });
       setCreateFor(null);
       setDrawerOpen(false);
-      void message.success('已从试卷资产创建考试草稿');
+      void message.success('已从试卷资产创建未发布考试');
       navigate(`/teacher/exam/${result.examId}`);
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '创建考试失败');
@@ -384,7 +384,6 @@ export function TeacherPapers() {
   return (
     <Page className="teacher-layout-papers">
       <PageHeader
-        eyebrow="Paper Asset"
         title="试卷库"
         subtitle="把试卷当作长期资产维护：版本、标签、使用记录与来源都可追溯；新建考试时直接复用历史试卷。"
         extra={
@@ -573,7 +572,7 @@ export function TeacherPapers() {
       <Modal
         open={!!createFor}
         title={`从「${createFor?.title ?? ''}」新建考试`}
-        okText="创建考试草稿"
+        okText="创建考试"
         cancelText="取消"
         confirmLoading={creatingExam}
         onOk={() => void createExam()}

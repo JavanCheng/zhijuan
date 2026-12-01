@@ -10,7 +10,7 @@ import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
 import { examLifecycle, queueSubmission, reviewRequired, snapshotAudience } from '../exam-lifecycle.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
-import type { ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
+import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
 const QUESTION_TYPES = ['single', 'multiple', 'truefalse', 'fill', 'short', 'code'] as const;
 
@@ -174,12 +174,12 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/teacher/exams/:id', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
-    if (exam.status !== 'draft') throw new HttpError(400, '只有草稿状态的考试可以删除');
+    if (exam.status !== 'draft') throw new HttpError(400, '只有未发布的考试可以删除');
     run('DELETE FROM exams WHERE id = ?', exam.id);
     return { ok: true };
   });
 
-  // Word 解析预览：不写库。可同时上传「试卷 + 参考答案」两份 docx。
+  // 试卷解析预览：不写库。当前按已有 Word 模板解析，可同时上传「试卷 + 参考答案」两份文件。
   app.post('/teacher/exams/:id/import', async (req) => {
     const user = requireTeacher(req);
     loadOwnedExam(user.id, Number((req.params as { id: string }).id));
@@ -199,7 +199,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       if (files.some((file) => file.role) && (files.filter((file) => file.role === 'paper').length !== 1 || files.some((file) => !file.role))) {
         throw new HttpError(400, '请上传一份试卷和至多一份参考答案');
       }
-      if (files.length > 2) throw new HttpError(400, '一次最多上传「试卷 + 参考答案」两份 .docx');
+      if (files.length > 2) throw new HttpError(400, '一次最多上传「试卷 + 参考答案」两份文件');
     } else {
       const body = req.body as { sample?: boolean } | undefined;
       if (body?.sample) {
@@ -264,6 +264,82 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return examDetail(get<ExamRow>('SELECT * FROM exams WHERE id = ?', exam.id)!);
+  });
+
+  // 手动新增一道题：追加到卷末，不改动已有题目。
+  app.post('/teacher/exams/:id/questions', async (req) => {
+    const user = requireTeacher(req);
+    const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
+    if (exam.status !== 'draft') throw new HttpError(409, '已发布的试卷只允许预览');
+    const submitted = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?', exam.id)?.c ?? 0;
+    if (submitted > 0) throw new HttpError(400, '已有学生提交，不能再新增题目');
+
+    const parsed = questionSchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, `题目数据不合法：${parsed.error.issues[0]?.message ?? ''}`);
+    const q = parsed.data;
+    const answer = (q.answer ?? null) as AnswerSpec | null;
+
+    if (q.type === 'single' || q.type === 'multiple') {
+      if (q.options.length < 2) throw new HttpError(400, '选择题至少需要两个选项');
+      if (new Set(q.options.map((option) => option.key)).size !== q.options.length) throw new HttpError(400, '选项编号不能重复');
+      if (q.options.some((option) => !option.text.trim())) throw new HttpError(400, '选项内容不能为空');
+      if (answer?.kind !== 'choice' || !answer.keys.length) throw new HttpError(400, '请选择参考答案');
+      if (new Set(answer.keys).size !== answer.keys.length) throw new HttpError(400, '参考答案不能重复');
+      if (answer.keys.some((key) => !q.options.some((option) => option.key === key))) throw new HttpError(400, '参考答案不在选项中');
+      if (q.type === 'single' && answer.keys.length !== 1) throw new HttpError(400, '单选题只能有一个正确答案');
+    } else if (q.type === 'truefalse') {
+      if (answer?.kind !== 'bool') throw new HttpError(400, '请选择判断题答案');
+    } else if (q.type === 'fill') {
+      if (answer?.kind !== 'fill' || !answer.blanks.length) throw new HttpError(400, '填空题至少需要一个空');
+      if (answer.blanks.some((blank) => !blank.some((value) => value.trim()))) throw new HttpError(400, '请填写每个空的参考答案');
+      if (answer.blankScores && answer.blankScores.length !== answer.blanks.length) throw new HttpError(400, '逐空分值与空数不一致');
+      if (answer.manualBlanks && answer.manualBlanks.length !== answer.blanks.length) throw new HttpError(400, '人工评分标记与空数不一致');
+    } else if (q.type === 'short') {
+      if (answer && answer.kind !== 'reference' && answer.kind !== 'none') throw new HttpError(400, '简答题答案格式不合法');
+    } else if (q.type === 'code') {
+      if (!q.codeSpec || !q.codeSpec.languages.length) throw new HttpError(400, '请选择代码题语言');
+      if (answer && answer.kind !== 'reference' && answer.kind !== 'none') throw new HttpError(400, '代码题答案格式不合法');
+    }
+
+    const stem = sanitize(q.stemHtml);
+    if (!stripTags(stem).trim() && !/<img\b[^>]*\bsrc=/i.test(stem)) throw new HttpError(400, '请填写题干');
+    const needsManual = q.type === 'short'
+      || (q.type === 'code' && q.testCases.length === 0)
+      || (answer?.kind === 'fill' && (answer.manualBlanks?.some(Boolean) ?? false));
+
+    const questionId = tx(() => {
+      const maxSeq = get<{ value: number | null }>('SELECT MAX(seq) AS value FROM questions WHERE exam_id = ?', exam.id)?.value ?? 0;
+      const inserted = run(
+        `INSERT INTO questions (exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        exam.id,
+        maxSeq + 1,
+        q.type,
+        stem,
+        q.score,
+        JSON.stringify(q.options),
+        answer == null ? null : JSON.stringify(answer),
+        q.explanationHtml ? sanitize(q.explanationHtml) : null,
+        q.codeSpec ? JSON.stringify(q.codeSpec) : null,
+        needsManual ? 1 : 0,
+      );
+      q.testCases.forEach((testCase, index) => {
+        run(
+          'INSERT INTO test_cases (question_id, seq, stdin, expected_stdout, score, visible) VALUES (?, ?, ?, ?, ?, ?)',
+          inserted.lastInsertRowid,
+          index + 1,
+          testCase.stdin,
+          testCase.expectedStdout,
+          testCase.score,
+          testCase.visible ? 1 : 0,
+        );
+      });
+      audit(user.id, 'question', inserted.lastInsertRowid, 'create_question', null, { type: q.type, score: q.score });
+      return inserted.lastInsertRowid;
+    });
+
+    const created = loadQuestions(exam.id).find((question) => question.id === questionId)!;
+    return { ok: true, question: toQuestionTeacher(created, loadTestCases(exam.id).get(questionId) ?? []) };
   });
 
   app.patch('/teacher/questions/:id', async (req) => {
@@ -348,7 +424,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     if (!body.success) throw new HttpError(400, '请选择发布班级或明确选择全校');
     return tx(() => {
       const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
-      if (exam.status !== 'draft') throw new HttpError(409, '只有草稿考试可以发布');
+      if (exam.status !== 'draft') throw new HttpError(409, '只有未发布的考试可以发布');
       const stats = examStats(exam.id);
       if (!stats.questionCount) throw new HttpError(400, '试卷还没有题目，请先导入 Word');
       const audience = snapshotAudience(exam.id, body.data.audience);

@@ -477,7 +477,6 @@ export function TeacherClasses() {
     return (
       <Page className="teacher-layout-classes">
         <PageHeader
-          eyebrow="Roster"
           title="班级管理"
           subtitle="导入班级与学生名册，管理学生登录权限；只有名册中的学生可以登录。"
         />
@@ -493,7 +492,6 @@ export function TeacherClasses() {
   return (
     <Page className="teacher-layout-classes">
       <PageHeader
-        eyebrow="Roster"
         title="班级管理"
         subtitle="支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证，未录入学生无法登录。"
         extra={

@@ -162,7 +162,7 @@ export function TeacherSubmission() {
           if (unsaved || savingId !== null) { void message.warning('请先保存当前答卷的修改'); return; }
           navigate(`/teacher/submission/${nextId}`, { state: { gradingSearch, reviewQueue: queue } });
         }}>下一份待复核</Button> : null}
-        eyebrow="Review"
+
         title={
           <span className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
             <span className="min-w-0 [overflow-wrap:anywhere]">{data.studentName}</span>
@@ -259,7 +259,7 @@ export function TeacherSubmission() {
                             )}
                             <div className="min-w-0 [overflow-wrap:anywhere]">
                               <div>
-                                {item.label}　
+                                {item.label}
                                 <strong>
                                   {scoreText(item.score)} / {scoreText(item.maxScore)}
                                 </strong>

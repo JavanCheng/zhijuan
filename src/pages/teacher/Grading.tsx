@@ -343,7 +343,6 @@ export function TeacherGrading() {
             返回考试列表
           </Button>
         }
-        eyebrow="Grading"
         title={exam.title}
         subtitle={
           <span className="flex flex-wrap items-center gap-2.5">

@@ -852,7 +852,7 @@ export function TeacherAnalytics() {
   if (!meta) {
     return (
       <Page className="teacher-layout-analytics">
-        <PageHeader eyebrow="Analytics" title="学情看板" subtitle="按班级与学生维度汇总成绩、定位薄弱题目。" />
+        <PageHeader title="学情看板" subtitle="按班级与学生维度汇总成绩、定位薄弱题目。" />
         {metaFailed ? (
           <EmptyState title="学情看板暂不可用" action={<Button onClick={() => setRefreshKey((key) => key + 1)}>重试</Button>} />
         ) : (
@@ -869,7 +869,6 @@ export function TeacherAnalytics() {
     return (
       <Page className="teacher-layout-analytics">
         <PageHeader
-          eyebrow="Analytics"
           title="学情看板"
           subtitle="发布考试并产生学生提交后，这里会自动汇总成绩与图表。"
         />
@@ -894,7 +893,6 @@ export function TeacherAnalytics() {
   return (
     <Page className="teacher-layout-analytics">
       <PageHeader
-        eyebrow="Analytics"
         title="学情看板"
         subtitle="按考试、班级与学生维度汇总成绩；图表会随筛选实时变化，可直接用于教研汇报。"
         extra={

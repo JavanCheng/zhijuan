@@ -173,7 +173,7 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
       {onBack && <Button className="teacher-paper-back" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>返回考试列表</Button>}
       <header className="teacher-paper-hero">
         <div className="teacher-paper-hero-main">
-          <div className="teacher-paper-eyebrow"><EyeOutlined aria-hidden="true" /> 试卷预览 <span>{draft ? '草稿' : '只读'}</span></div>
+          <div className="teacher-paper-eyebrow"><EyeOutlined aria-hidden="true" /> 试卷预览 <span>{draft ? '未发布' : '只读'}</span></div>
           <h2>{exam.title}</h2>
           {exam.description && <p className="teacher-paper-description">{exam.description}</p>}
           <div className="teacher-paper-meta">

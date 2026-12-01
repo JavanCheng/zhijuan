@@ -280,3 +280,34 @@
   border-radius: 15px;
   font-size: 22px;
 }
+
+/* 新建考试：弹窗内的说明条与表单节奏 */
+.exam-create-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 20px;
+  padding: 11px 13px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-content-secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.exam-create-hint-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ui-action-primary);
+  font-size: 13px;
+}
+
+.exam-create-hint strong {
+  color: var(--ui-content-primary);
+  font-weight: 600;
+}
+
+.exam-create-form .ant-form-item { margin-bottom: 18px; }
+.exam-create-form .ant-form-item:last-child { margin-bottom: 0; }
+.exam-create-form .ant-form-item-extra { margin-top: 5px; }

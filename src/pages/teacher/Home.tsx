@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, App as AntApp, Button, Card, Form, Input, InputNumber, Modal, Segmented, Skeleton } from 'antd';
-import { FileTextOutlined, FolderOpenOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { FileTextOutlined, FolderOpenOutlined, InfoCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { api, del, post } from '../../api';
 import type { ExamSummary, ExamListItemTeacher } from '../../../shared/types';
 import { formatDate, scoreText } from '../../format';
@@ -12,7 +12,7 @@ type ExamCard = ExamListItemTeacher;
 type Filter = 'all' | 'draft' | 'active' | 'action' | 'finished';
 const FILTERS: Array<{ label: string; value: Filter }> = [
   { label: '全部', value: 'all' },
-  { label: '草稿', value: 'draft' },
+  { label: '未发布', value: 'draft' },
   { label: '进行中', value: 'active' },
   { label: '待处理', value: 'action' },
   { label: '已结束', value: 'finished' },
@@ -114,7 +114,7 @@ export function TeacherHome() {
 
   function removeExam(exam: ExamCard) {
     modal.confirm({
-      title: '删除草稿',
+      title: '删除未发布考试',
       content: `确定删除「${exam.title}」及其题目吗？该操作不可恢复。`,
       okText: '删除',
       okButtonProps: { danger: true },
@@ -123,7 +123,7 @@ export function TeacherHome() {
         try {
           await del(`/api/teacher/exams/${exam.id}`);
           setExams((old) => old?.filter((entry) => entry.id !== exam.id) ?? null);
-          void message.success('考试草稿已删除');
+          void message.success('未发布考试已删除');
           await load();
         } catch (err) {
           void message.error(err instanceof Error ? err.message : '删除失败');
@@ -192,11 +192,17 @@ export function TeacherHome() {
           })}
         </div>
       )}
-      <Modal open={creating} width={610} title="新建考试" okText="保存草稿并导入试卷" cancelText="取消"
+      <Modal open={creating} width={610} title="新建考试" okText="保存并导入试卷" cancelText="取消"
         confirmLoading={pending} onOk={createExam} onCancel={() => { if (!pending) setCreating(false); }}
         mask={{ closable: !pending }} keyboard={!pending} destroyOnHidden>
-        <Form form={form} layout="vertical" initialValues={{ durationMin: 60 }} requiredMark={false} disabled={pending}>
-          <Alert className="mb-5" type="info" title="先填写考试信息，再导入或校对试卷" description="保存后进入草稿。只有在检查试卷并选好应考班级后，学生才会看到考试。" showIcon />
+        <Form form={form} layout="vertical" initialValues={{ durationMin: 60 }} requiredMark={false} disabled={pending} className="exam-create-form">
+          <div className="exam-create-hint">
+            <InfoCircleOutlined className="exam-create-hint-icon" />
+            <div className="min-w-0">
+              <div className="font-semibold text-ui-primary">保存后为未发布状态，不会直接发给学生。</div>
+              <div className="mt-0.5">接下来导入 Word 试卷并核对题目，再选择应考班级发布。</div>
+            </div>
+          </div>
           <Form.Item label="考试名称" name="title" rules={[{ required: true, whitespace: true, message: '请填写考试名称' }, { max: 120, message: '最多 120 字' }]}>
             <Input placeholder="例如：高一信息科技 · 第一章单元测" autoFocus />
           </Form.Item>

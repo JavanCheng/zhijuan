@@ -236,7 +236,6 @@ export function TeacherResources() {
   return (
     <Page className="teacher-layout-resources">
       <PageHeader
-        eyebrow="Resource"
         title="教学资源"
         subtitle="把模板、样例和教研材料集中管理。点击资源查看说明与版本信息，需要时再明确下载。"
         extra={

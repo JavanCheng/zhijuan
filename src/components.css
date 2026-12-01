@@ -99,3 +99,24 @@
     outline-offset: -2px;
   }
 }
+
+/*
+ * Ant Design gives inputs/selects `transition: all`, so switching from the
+ * browser's default 3px focus ring to our 1px inset ring animates the outline
+ * and flashes a thick dark border for a frame or two.
+ * Keep the normal color/border transitions, but make focus outlines instant.
+ */
+:where(
+  input,
+  textarea,
+  select,
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-input-number,
+  .ant-select,
+  .ant-select-selector,
+  .ant-picker,
+  .ant-btn
+) {
+  transition-property: color, background-color, border-color, box-shadow, opacity !important;
+}

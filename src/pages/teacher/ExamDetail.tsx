@@ -25,11 +25,13 @@ import {
   BookOutlined,
   FolderOpenOutlined,
   InboxOutlined,
+  PlusOutlined,
 } from '@ant-design/icons';
 import { api, del, patch, post, put } from '../../api';
 import type { ExamDetailTeacher, ImportResult, QuestionTeacher } from '../../../shared/types';
 import { EmptyState, ExamStatusTag, IconButton, Page, PageHeader, Pill, SectionMaterial, SectionTag, TypeTag } from '../../ui';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
+import { QuestionCreator } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
 import './paper-workspace.css';
 import { formatAnswerSpec, scoreText, stripHtml } from '../../format';
@@ -75,6 +77,7 @@ export function TeacherExam() {
 
   const [studentPreview, setStudentPreview] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<QuestionTeacher | null>(null);
+  const [creatingQuestion, setCreatingQuestion] = useState(false);
 
   const [runtimeAvailable, setRuntimeAvailable] = useState<boolean | null>(null);
   const [importing, setImporting] = useState(false);
@@ -340,7 +343,6 @@ export function TeacherExam() {
             返回考试列表
           </Button>
         }
-        eyebrow="Exam"
         title={exam.title}
         subtitle={
           <Space size={10} wrap>
@@ -354,7 +356,7 @@ export function TeacherExam() {
         extra={
           <>
             <Button disabled={!hasQuestions} onClick={() => setStudentPreview(true)}>学生视角预览</Button>
-            <Button danger onClick={removeExam}>删除草稿</Button>
+            <Button danger onClick={removeExam}>删除考试</Button>
             <Button type="primary" loading={busy} disabled={!hasQuestions} onClick={() => void openPublish()}>发布考试</Button>
           </>
         }
@@ -374,59 +376,56 @@ export function TeacherExam() {
         />
       </Card>
 
-      <Card className="mb-5" styles={{ body: { padding: '13px 18px' } }}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <BookOutlined className="text-[16px] text-[var(--ui-action-primary)]" />
-            <div className="min-w-0">
-              <span className="text-[12px] text-ui-tertiary">试卷资产：</span>
-              {exam.paper ? (
+      {exam.paper ? (
+        <Card className="mb-5" styles={{ body: { padding: '13px 18px' } }}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BookOutlined className="text-[16px] text-[var(--ui-action-primary)]" />
+              <div className="min-w-0">
+                <span className="text-[12px] text-ui-tertiary">试卷资产：</span>
                 <span className="text-[13px] font-medium text-ui-primary [overflow-wrap:anywhere]">
                   {exam.paper.title} · v{exam.paper.version}
                 </span>
-              ) : (
-                <span className="text-[13px] font-medium text-ui-primary">导入后自动沉淀</span>
-              )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate(`/teacher/papers?paper=${exam.paper!.id}`)}>
+                打开试卷库
+              </Button>
+              {hasQuestions ? (
+                <Button size="small" type="primary" ghost loading={savingPaper} onClick={() => void savePaper()}>
+                  同步当前内容
+                </Button>
+              ) : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate(exam.paper ? `/teacher/papers?paper=${exam.paper.id}` : '/teacher/papers')}>
-              打开试卷库
-            </Button>
-            {hasQuestions ? (
-              <Button size="small" type="primary" ghost loading={savingPaper} onClick={() => void savePaper()}>
-                同步当前内容
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </Card>
+        </Card>
+      ) : null}
 
       <Card
         className="mb-5"
-        title="导入 Word 试卷"
+        title="导入试卷"
         extra={
           <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=exam')}>
-            模板在「教学资源」
+            查看模板
           </Button>
         }
       >
         <p className="mb-4 text-[12.5px] leading-6 text-ui-secondary">
-          分别上传试卷和可选的参考答案，无需修改文件名。
-          系统先给出解析预览，确认无误再写入试卷。
+          上传试卷文件，系统会先解析并让你核对题目，确认后再写入。参考答案可以和试卷一起上传。
           {locked ? ' 当前已有学生提交，题目与分值已锁定，不能重新导入。' : ''}
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Upload.Dragger {...uploadProps('paper')} style={{ background: 'var(--ui-surface-subtle)' }}>
             <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">试卷 Word（必选）</p>
-            <p className="ant-upload-hint">拖入试卷，或点击选择 .docx</p>
+            <p className="ant-upload-text">试卷文件（必选）</p>
+            <p className="ant-upload-hint">拖入试卷 .docx，或点击选择</p>
           </Upload.Dragger>
           <Upload.Dragger {...uploadProps('answer')} style={{ background: 'var(--ui-surface-subtle)' }}>
             <p className="ant-upload-drag-icon"><InboxOutlined /></p>
             <p className="ant-upload-text">参考答案（可选）</p>
-            <p className="ant-upload-hint">答案已写在试卷内时可留空</p>
+            <p className="ant-upload-hint">与试卷一起导入；答案已写在试卷内时可留空</p>
           </Upload.Dragger>
         </div>
 
@@ -437,7 +436,7 @@ export function TeacherExam() {
           <Button size="small" loading={importing} disabled={locked} onClick={() => runImport({ sample: true })}>
             使用示例模板试导入
           </Button>
-          <span className="text-[12px] text-ui-secondary">示例模板包含六种题型，可用于快速体验完整流程。</span>
+          <span className="text-[12px] text-ui-secondary">示例模板包含六种题型，可用于快速体验完整流程；试卷和参考答案可以一起导入。</span>
         </div>
       </Card>
 
@@ -448,6 +447,9 @@ export function TeacherExam() {
             {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
             <Pill>{exam.questions.length} 题</Pill>
             <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
+            <Button size="small" type="primary" ghost icon={<PlusOutlined />} disabled={locked} onClick={() => setCreatingQuestion(true)}>
+              新增题目
+            </Button>
           </Space>
         }
         styles={{ body: { padding: hasQuestions ? 0 : 24 } }}
@@ -462,7 +464,7 @@ export function TeacherExam() {
             scroll={{ x: 940 }}
           />
         ) : (
-          <Empty description="试卷还没有题目，上传 Word 或使用示例模板试导入" />
+          <Empty description="试卷还没有题目，上传试卷文件或使用示例模板试导入；也可以点击「新增题目」手动创建。" />
         )}
       </Card>
 
@@ -477,7 +479,7 @@ export function TeacherExam() {
             取消
           </Button>,
           <Button key="ok" type="primary" loading={busy} disabled={errorCount > 0 || !previewQuestions.length} onClick={confirmImport}>
-            {errorCount > 0 ? '请先修正 Word 中的错误' : hasQuestions ? '替换现有题目' : '确认导入'}
+            {errorCount > 0 ? '请先修正文件中的错误' : hasQuestions ? '替换现有题目' : '确认导入'}
           </Button>,
         ]}
       >
@@ -555,6 +557,7 @@ export function TeacherExam() {
         ) : null}
       </Modal>
       {editingQuestion ? <QuestionEditor key={editingQuestion.id} question={editingQuestion} onCancel={() => setEditingQuestion(null)} onSaved={() => { setEditingQuestion(null); void message.success('题目已保存'); void load(); }} /> : null}
+      {creatingQuestion ? <QuestionCreator examId={exam.id} onCancel={() => setCreatingQuestion(false)} onCreated={() => { setCreatingQuestion(false); void message.success('题目已添加'); void load(); }} /> : null}
       <Modal open={studentPreview} title="学生视角预览" width={1080} footer={null} onCancel={() => setStudentPreview(false)}
         styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}>
         <TeacherPaperPreview exam={exam} draft />
