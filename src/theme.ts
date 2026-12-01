@@ -90,7 +90,7 @@ export function createTheme(dark: boolean, reduced: boolean): ThemeConfig {
       Tabs: { horizontalItemPadding: '10px 2px', horizontalItemGutter: 26, titleFontSize: 14, inkBarColor: primary },
       Segmented: { itemSelectedBg: surface, trackBg: c('background-muted'), itemSelectedColor: foreground },
       Input: { activeShadow: 'none', errorActiveShadow: 'none', warningActiveShadow: 'none' },
-      Select: { optionSelectedBg: selected, optionActiveBg: hover },
+      Select: { optionSelectedBg: selected, optionActiveBg: hover, activeOutlineColor: 'transparent' },
       Button: {
         fontWeight: 500, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none',
         primaryColor: c('content-on-action'), defaultBg: c('action-secondary'), defaultBorderColor: border,

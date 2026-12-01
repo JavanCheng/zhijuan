@@ -28,14 +28,25 @@
   outline-offset: -2px;
 }
 .ant-btn.ant-btn-variant-solid:focus-visible { outline-color: var(--ui-content-on-action); }
+
+/* 所有文本类控件共用同一条 1px 内聚焦环；AntD v6 的 Select/Picker
+   默认还会叠一层 2px 外阴影，导致和 Input 的聚焦边框粗细不一致。 */
+.ant-input.ant-input:focus,
+.ant-input-affix-wrapper:focus-within,
 .ant-input-affix-wrapper:has(input:focus-visible),
-.ant-select:has(input:focus-visible) .ant-select-selector,
-.ant-input.ant-input:focus-visible, .ant-input-number:has(input:focus-visible) {
+.ant-input-number:focus-within,
+.ant-picker:focus-within,
+.ant-picker.ant-picker-focused,
+.ant-select:focus-within,
+.ant-select.ant-select-focused {
   outline: 1px solid var(--ui-state-focus);
   outline-offset: -2px;
-  box-shadow: none;
+  box-shadow: none !important;
 }
-.ant-input-affix-wrapper > .ant-input:focus-visible { outline: none; }
+.ant-input-affix-wrapper input:focus-visible,
+.ant-input-number input:focus-visible,
+.ant-picker input:focus-visible,
+.ant-select input:focus-visible { outline: none; }
 .ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section, .ant-dropdown .ant-dropdown-menu {
   border: 1px solid var(--ui-border-strong);
 }
@@ -93,8 +104,9 @@
   :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible,
   .ant-btn.ant-btn:focus-visible, .ant-btn.ant-btn-variant-solid:focus-visible,
   .ant-dropdown-menu-item.ant-dropdown-menu-item:focus-visible,
-  .ant-input-affix-wrapper:has(input:focus-visible), .ant-input.ant-input:focus-visible,
-  .ant-select:has(input:focus-visible) .ant-select-selector {
+  .ant-input-affix-wrapper:focus-within, .ant-input.ant-input:focus,
+  .ant-input-number:focus-within, .ant-picker:focus-within,
+  .ant-select:focus-within {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
