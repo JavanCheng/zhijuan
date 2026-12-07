@@ -6,10 +6,11 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/tokens.css` | 背景、表面、文字、边框、动作、反馈、状态、字体、圆角和动效；Tailwind `ui-*` 由语义变量派生。 |
+| `src/tokens.css` | 背景、表面、文字、边框、动作、反馈、状态、字体、圆角和动效；Tailwind `ui-*` 由语义变量派生。角色色在 `[data-ui-role]` 区块覆盖。 |
 | `src/theme.ts` / `src/appearance.tsx` | Ant Design 映射与统一主题容器；浅色、深色、跟随系统。首次渲染前使用同一偏好选定主题，存储不可用时仍可在当前会话切换。 |
 | `src/styles.css` / `src/components.css` | 主题入口、共享排版、通用组件样式和控件适配。工作台和业务页面布局放在所属模块。 |
 | `src/ui.tsx` | 页面壳、状态标签、面板、空状态、`IconButton`、`UiTooltip`、`CompactButton` 和 `ContentSkeleton`。继续使用 Ant Design 的 Button、Input、Modal、Drawer、Dropdown、Menu 与 Skeleton，不另建平行库。 |
+| `src/brand.ts` / `src/favicon.ts` | 品牌名称与描述、按角色切换的 favicon；改名时两处与 `index.html` / `server/index.ts` 的标题一并检查。 |
 | `src/fonts.css` / `public/fonts/NOTICE.md` | 官方本地字体、分片及许可证；根节点 `lang` 决定字体栈，不新增语言切换功能。 |
 
 ## 三端颜色

@@ -1,6 +1,6 @@
 // 生成用于演示「学情看板」的历史考试与成绩数据（只写本地 data/app.db）。
 // 用法：node scripts/seed-demo.mjs [--force]
-// 会复用第一场有题目的考试，并复制出 3 场历史考试；为三个班级生成均衡但不相同的成绩。
+// 会复用第一场有题目的考试，并复制出 3 场历史考试；为当前全部已导入学生生成按班级略有差异的成绩。
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

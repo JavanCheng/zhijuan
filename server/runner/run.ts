@@ -112,6 +112,8 @@ export async function runProgram(opts: RunOptions): Promise<RunResult> {
       const child = spawn(bin, args, {
         cwd: dir,
         windowsHide: true,
+        // 注意：这里继承服务进程的完整环境变量，学生代码可以读到其中的密钥；
+        // 仅适用于可信内网。加固时应改为白名单环境（见 docs/architecture.md「扩展点」）。
         env: {
           ...process.env,
           PYTHONIOENCODING: 'utf-8',

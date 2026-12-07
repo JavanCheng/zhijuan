@@ -1,0 +1,189 @@
+# AGENTS.md · 智卷（zhijuan）
+
+面向接手开发的人与 AI 编码代理的仓库指南。先读这一页，再按需深入 [README.md](README.md) 与 [docs/architecture.md](docs/architecture.md)。
+
+## 1. 这是什么
+
+「智卷」是单机 / 局域网形态的在线测评系统：管理员建教师 → 教师用 Word 出卷、用 Excel 导入名册 → 学生在线作答 → 客观题自动判分、代码题跑测试点 → 教师逐题校准 → 发布成绩与学情看板。
+
+- 技术栈：React 19 + antd v6 + Tailwind v4 + ECharts 6（Vite 构建）｜ Fastify 5 + TypeScript（tsx 直跑）｜ SQLite（`node:sqlite`）｜ 内置 Python 运行时。
+- 单进程、单 SQLite 文件、无 Redis / Docker / CDN / 外网依赖；目标环境是学校机房或教师机。
+- 版本：`package.json` 当前为 `0.7.0`；侧边栏显示 `v0.7`。
+
+## 2. 常用命令
+
+```bash
+pnpm install
+pnpm dev          # Vite :5173 + tsx watch :8787
+pnpm build        # 前端构建到 dist/
+pnpm start        # 生产模式，默认 8787
+pnpm typecheck    # 前端 + 后端 + shared 全量类型检查
+```
+
+自检脚本按「是否需要服务运行 / 是否需要构建 / 是否使用临时库」区分，详见第 8 节。不要用生产 `data/app.db` 跑会改数据的演示脚本。
+
+## 3. 仓库地图
+
+```text
+server/                 后端（Fastify）
+  index.ts              启动、静态托管、SPA 兜底、错误处理、路由注册
+  db.ts                 schema、ensureColumn 迁移、默认管理员、查询辅助、seed
+  auth.ts / password.ts 签名 Cookie 会话、scrypt 口令
+  http.ts               角色守卫、考试归属校验、audit()
+  exam-lifecycle.ts     发布名单快照、进度统计、复核条件、收卷排队
+  serialize.ts          DB 行 → 教师/学生 DTO（`toQuestionTeacher` / `toQuestionStudent`）
+  papers.ts             试卷资产：内容快照、版本、使用记录、从资产建考试
+  resources.ts          内置教学资源登记、文件读取
+  media.ts              data URI 图片外置、内容哈希落盘
+  ai.ts                 AI 配置加解密、连接测试、callTeacherModel
+  import/               docx（格式分发 + 模板格式）、paper（真实卷）、html、students、type-map
+  runner/run.ts         子进程执行器（Python / Node）
+  grading/worker.ts     400ms 轮询评分队列
+  routes/               auth admin teacher classes analytics papers resources media ai student
+shared/                 前后端共享：types.ts、grading.ts、ai.ts、roster-preview.ts
+src/                    React 前端
+  App.tsx               路由与三端工作台壳
+  auth.tsx / api.ts     会话上下文、fetch 封装
+  theme.ts / tokens.css 设计令牌与 antd 主题映射
+  appearance.tsx        浅色 / 深色 / 跟随系统
+  ui.tsx / format.ts    页面壳、通用组件、展示格式化
+  pages/{Login,admin,teacher,student}
+scripts/                导入自检、演示数据、接口与浏览器回归
+templates/              题目模板 + 真实试卷样例（试卷 / 参考答案）
+docs/                   架构、Word 语法、UI 规范、界面截图
+data/                   运行时数据（gitignored）：app.db / .secret / media / resources
+runtime/                内置 Python（gitignored，可选）
+```
+
+## 4. 请求与权限模型
+
+- 所有接口在 `/api` 下；`server/index.ts` 统一注册，静态资源与 SPA 兜底在其后。
+- 三种角色：`admin`、`teacher`、`student`。守卫在 `server/http.ts`：`requireAdmin` / `requireTeacher` / `requireStudent`，只放行对应角色。
+- 教师资源必须按归属校验：考试用 `loadOwnedExam(teacherId, examId)`；试卷资产用 `getPaperRow(teacherId, paperId)`；提交通过 `teacher_id` 校验。新接口不要只凭 id 取数据。
+- 管理员只负责教师账号，不参与出卷、阅卷，也没有读取教师 AI Key 的接口。
+- 学生会话是「姓名 + 学号」课堂信任模式；学生可见性由 `exam-lifecycle.ts` 的 `hasAudienceAccess` / `studentCanAccess` 决定。
+- 会话是 HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天）；`currentUser` 每请求回查 `users.is_active`，停用立即生效。
+
+## 5. 数据与关键不变量
+
+表：`classes`、`users`、`exams`、`exam_audiences`、`exam_participants`、`questions`、`test_cases`、`submissions`、`answers`、`grading_tasks`、`audit_logs`、`papers`、`paper_versions`、`paper_usages`、`teaching_resources`、`teacher_ai_configs`。
+
+改动代码时必须守住这些不变量：
+
+1. **答案不下发**：学生 DTO 只给题干、选项、空数、公开 / 零分样例，绝不包含 `answer_json`、解析、隐藏测试点。新增学生接口时复用 `serialize.ts` 的 `toQuestionStudent`（当前取卷路由仍是内联组装，改到该处时应优先收敛过去），不要另写一套裁剪逻辑。
+2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。
+3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。
+4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
+5. **审计留痕**：改分、确认自动分、考试发布 / 结束 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。新增敏感写操作时补 `audit()`。
+6. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
+7. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，种子逻辑必须幂等。不要写会删除真实数据的迁移；旧演示数据清理只在 `db.ts` 的严格条件下执行。
+8. **图片外置**：HTML 中的 `data:image/...` 在导入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
+9. **导入先预览**：Word 解析阶段不写库；确认导入才替换题目，且要求未发布、无提交。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
+10. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
+11. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测只在 `server/grading/worker.ts`；「待复核」只在 `exam-lifecycle.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。
+12. **学生代码不可信**：执行器当前继承服务环境变量、与服务同用户、无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
+
+## 6. 编码约定
+
+- TypeScript `strict`，ESM，导入带 `.ts` / `.tsx` 后缀（`allowImportingTsExtensions`）。后端用 `tsx` 直跑，无编译产物。
+- 类型先行：任何题型、答案结构、DTO 的变化先改 `shared/types.ts`，再改后端与前端。
+- 入参校验用 `zod`，错误抛 `HttpError(status, '中文提示')`；错误提示面向教师 / 学生，写清楚「发生了什么、怎么处理」。
+- 数据库访问用 `db.ts` 的 `all/get/run/tx`；SQL 参数化，不拼字符串（IN 占位符用现成模式）。
+- 前端数据获取用 `src/api.ts` 的 `api/post/put/patch/del`，不引入新的状态库；UI 组件只用 antd v6 + `src/ui.tsx` 既有封装。
+- 颜色、圆角、间距走 `src/tokens.css` 的语义变量（`text-ui-primary`、`bg-ui-surface` 等），不要在业务页面写十六进制色值；新增样式优先放对应页面的 CSS 文件。
+- 文案用中文；日期用 `src/format.ts`；金额 / 分数保留两位用 `round2`。
+- 注释用中文，解释「为什么」而不是复述代码；与实现不一致的注释视为缺陷，改动行为时同步更新。
+
+## 7. 常见改动路线
+
+### 新增一个接口
+
+1. 选路由文件（`server/routes/*.ts`），加守卫（`requireTeacher` 等）。
+2. `zod` 校验入参；需要归属校验就 `loadOwnedExam` / `getPaperRow`。
+3. 多表写入用 `tx()`；敏感操作补 `audit()`。
+4. 返回 DTO，不要在路由里泄漏答案 / 密文 / 文件路径。
+5. 同步 README「接口一览」；如改变数据模型，更新 `docs/architecture.md` 第 4 节。
+
+### 新增一种题型
+
+1. `shared/types.ts`：`QuestionType`、`AnswerSpec`、`QUESTION_TYPE_LABEL`。
+2. `shared/grading.ts`：`gradeObjective` 分支（可自动判分时）。
+3. `server/import/type-map.ts`：别名与默认分值；`docx.ts` / `paper.ts` 补解析与校验。
+4. `src/pages/student/Exam.tsx` 的 `QuestionInput`、`src/format.ts` 的展示函数、`src/ui.tsx` 的 `TYPE_LABEL` / `TYPE_TONE`。
+5. `server/routes/teacher.ts` 的 `questionSchema` 与手动新增校验；`needs_manual` 判定。
+6. 补一份导入样例 / 自检，并更新 `docs/word-template.md`。
+
+### 新增数据库列
+
+1. `server/db.ts` 建表语句加列（新库）。
+2. `ensureColumn('表', '列', '定义')`（老库）。
+3. `server/serialize.ts` 与 `shared/types.ts` 同步 DTO。
+4. 更新 `docs/architecture.md` 数据模型表。
+
+### 改判分 / 评分规则
+
+1. 只改 `shared/grading.ts`（客观题）或 `server/grading/worker.ts`（代码题编排）。
+2. 检查 `reviewRequired`、`needs_manual`、发布门槛是否仍一致。
+3. 跑 `pnpm typecheck`、`pnpm smoke`、`node scripts/e2e-real-paper.mjs`，必要时补 `scripts/*-check.ts`。
+
+### 改主题 / 样式
+
+1. 令牌改 `src/tokens.css`，antd 映射改 `src/theme.ts`，交互容器改 `src/appearance.tsx`。
+2. 不在页面里写死颜色；三端角色色通过 `[data-ui-role]` 覆盖。
+3. 跑 `node scripts/ui-design-check.mjs`，并更新 `docs/ui-design.md`。
+
+## 8. 自检与测试
+
+| 目标 | 命令 | 前置条件 |
+| --- | --- | --- |
+| 类型 | `pnpm typecheck` | 无 |
+| Word 解析 | `pnpm import:test`（可带两份 docx） | 无 |
+| AI 配置加密 / 连接 | `pnpm ai:check` | 无（临时库 + 本地 mock） |
+| 管理员接口 | `pnpm exec tsx scripts/admin-api-check.ts` | 无（临时库） |
+| 考试生命周期 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
+| 名册预检 | `pnpm exec tsx scripts/roster-preview-check.ts` | 无（临时库） |
+| 真实卷端到端 | `node scripts/e2e-real-paper.mjs` | 无（临时 DATA_DIR + :8799） |
+| 真实卷视觉 | `node scripts/visual-check-real-paper.mjs` | `pnpm build` + 本机 Edge（临时 DATA_DIR + :8799） |
+| 管理员浏览器回归 | `node scripts/admin-ui-check.mjs` | `pnpm build` + 本机 Edge |
+| 班级发布 / 收卷 UI | `node scripts/exam-lifecycle-ui-check.mjs` | `pnpm build` + 本机 Edge |
+| UI 规范 / 无障碍 | `node scripts/ui-design-check.mjs` | Vite + 本机 Edge（拦截 API） |
+| 接口冒烟 | `pnpm smoke` | 服务运行中（默认 :8787） |
+| 教师端全流程 UI | `node scripts/ui-check.mjs` | 服务运行 + 构建 + Edge |
+| 看板 / 响应式 | `node scripts/analytics-check.mjs` | 服务运行 + 构建 + Edge + 演示数据 |
+| 页面截图巡检 | `node scripts/visual-audit.mjs` | 服务运行 + 构建 + Edge |
+
+补充：
+
+- `pnpm demo:data` / `pnpm demo:reset` 会直接写 `data/app.db`，只对演示库使用；`--force` 会覆盖提交。
+- `pwsh scripts/demo-setup.ps1` 会通过接口创建演示教师、导入模板并发布（该教师已有考试时跳过），同样依赖运行中的服务。
+- `ui-check.mjs`、`analytics-check.mjs`、`visual-audit.mjs`、`smoke.ps1`、`demo-setup.ps1` 都会向正在运行的服务写入演示教师 / 考试 / 提交；只对测试实例执行，不要指向真实部署。
+- 浏览器脚本使用 `playwright-core` + 本机 Microsoft Edge（`channel: 'msedge'`），不会下载浏览器；CI 或新机器需先安装 Edge。
+- 需要隔离时设置 `DATA_DIR` 指向临时目录；`e2e-real-paper.mjs`、`visual-check-real-paper.mjs`、`*-check.ts` 已内置临时库。
+
+## 9. 常见坑
+
+- **端口冲突**：默认 8787；`ai:check` 用 8796 / 8802，真实卷脚本用 8799。被占用时先停旧进程，不要改脚本里的端口期望。
+- **先构建再跑 UI 脚本**：`server/index.ts` 只托管 `dist/`；除 `ui-design-check.mjs`（走 Vite）外，浏览器脚本都需要先 `pnpm build`。未构建时访问 8787 会看到「前端尚未构建」。
+- **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
+- **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
+- **上传上限**：请求体 25MB、multipart 单文件 20MB / 2 个文件；名册 10MB、图片 10MB、资源 20MB。改上限时同步路由与文档。
+- **考试状态机**：`draft → published → closed`；只有 draft 可改题 / 删题 / 重新导入；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
+- **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
+- **AI 配置没有消费者**：不要假设某个页面已经在用 `callTeacherModel`；接入时记得处理未配置、超时、上游非 JSON 与错误信息脱敏。
+- **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
+- **代码执行继承环境变量**：任何新增敏感环境变量都可能被学生代码读取；加固前不要公网部署。
+- **管理员密码**：界面不支持修改内置 `admin` 密码；不要把它写进“已支持”的文档。
+- **旧演示数据清理**：`db.ts` 只在「无考试、无提交、班级与学生恰好是旧演示种子」时清理；不要恢复自动灌入演示班级的逻辑。
+- **不要提交**：`data/`、`runtime/`、`dist/`、`shots/`、`audit/`、`*.log`（见 `.gitignore`）。
+
+## 10. 完成定义
+
+一次改动完成前，至少确认：
+
+- `pnpm typecheck` 通过；
+- 受影响的接口 / 解析 / 判分至少跑一条对应自检；
+- 涉及 UI 的改动跑过 `ui-design-check` 或对应浏览器脚本（并检查截图）；
+- README（功能 / 命令 / 接口 / 限制）、`docs/architecture.md`（流程 / 模型）、`docs/word-template.md`（解析规则）、`docs/ui-design.md`（样式规范）中受影响的文档已同步；
+- 没有把运行时数据、密钥、日志或临时截图带进提交。
+
+文档地图：用户向 → [README.md](README.md)；架构 → [docs/architecture.md](docs/architecture.md)；Word 语法 → [docs/word-template.md](docs/word-template.md)；UI → [docs/ui-design.md](docs/ui-design.md)。

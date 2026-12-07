@@ -13,7 +13,7 @@ export const QUESTION_TYPE_LABEL: Record<QuestionType, string> = {
   code: '代码题',
 };
 
-/** 只有这四类能全自动判分 */
+/** 可自动判分的题型；代码题需有计分测试点，简答题始终人工。 */
 export const AUTO_GRADED: QuestionType[] = ['single', 'multiple', 'truefalse', 'fill', 'code'];
 
 export type ExamStatus = 'draft' | 'published' | 'closed';
@@ -55,6 +55,7 @@ export interface CodeSpec {
   languages: string[];
   starterCode: string;
   timeLimitMs: number;
+  /** 预留字段：当前执行器尚未强制内存上限 */
   memoryLimitMb: number;
 }
 

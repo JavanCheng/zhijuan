@@ -180,7 +180,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  // 试卷解析预览：不写库。当前按已有 Word 模板解析，可同时上传「试卷 + 参考答案」两份文件。
+  // 试卷解析预览：不写库。支持模板格式与真实试卷格式，可同时上传「试卷 + 参考答案」两份文件。
   app.post('/teacher/exams/:id/import', async (req) => {
     const user = requireTeacher(req);
     loadOwnedExam(user.id, Number((req.params as { id: string }).id));

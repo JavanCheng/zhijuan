@@ -27,6 +27,10 @@
 │  ├─ routes/teacher    考试、导入、题目、批改、发布                │
 │  ├─ routes/classes    班级、学生名册、Excel/CSV 导入              │
 │  ├─ routes/analytics  学情看板、学生画像                          │
+│  ├─ routes/papers     试卷资产：版本、使用记录、从资产建考试       │
+│  ├─ routes/resources  教学资源：内置模板、上传、下载              │
+│  ├─ routes/media      题目图片读取（内容哈希文件名）              │
+│  ├─ routes/ai         教师 AI 配置：保存、测试、清除              │
 │  └─ routes/student    取卷、草稿、提交、成绩                      │
 └───────┬───────────────────────┬────────────────────────────────┘
         │                       │
@@ -44,7 +48,7 @@
 | Fastify 而非 Next.js | 前后端职责清晰，SSR 对本场景无收益 |
 | SQLite（`node:sqlite`）而非 Postgres | 单机形态零运维；SQL 兼容，量大可平滑迁 PG |
 | DB 表当队列而非 Redis | 少一个常驻服务；单机几十人规模完全够用 |
-| 评分 worker 独立进程而非请求内同步 | 代码题可能跑数秒，不阻塞提交请求 |
+| 评分 worker 后台轮询而非请求内同步 | 代码题可能跑数秒，不阻塞提交请求；同进程实现，少一个常驻服务 |
 | 自托管 Python 运行时 | 内网无外网也能评测；可用 `PYTHON_BIN` 覆盖 |
 
 ---
@@ -76,12 +80,14 @@
   → 手机号唯一，写入 users.role = teacher、username = phone、password_hash = scrypt(phone)
 
 教师导入名册
-  → POST /teacher/students/import（multipart：.xlsx / .xls / .csv）
+  → POST /teacher/students/import/preview（multipart：.xlsx / .xls / .csv）
   → server/import/students.ts 解析表头、兼容「工作表名=班级」
   → 行级校验（必填、长度、文件内学号唯一）
   → 有错误：整批不写入，返回 errors[]
-  → 无错误：事务内创建缺失班级、按学号新增/更新学生、is_active = 1
-  → 返回 summary（读取行数、新建/更新/恢复人数）
+  → 无错误：返回 summary 与预检令牌（HMAC 绑定教师、文件哈希与当前名册快照，15 分钟有效）
+  → POST /teacher/students/import + x-roster-preview
+  → 事务内创建缺失班级、按学号新增/更新学生、is_active = 1
+  → 返回 summary（读取行数、新建/更新/调动/恢复人数）
 ```
 
 > 权限边界：`requireAdmin` 只放行 `role='admin'`，`requireTeacher` 只放行 `role='teacher'`。
@@ -91,50 +97,63 @@
 
 ```text
 教师上传 .docx
-  → POST /teacher/exams/:id/import（multipart）
+  → POST /teacher/exams/:id/import（multipart：试卷 + 可选参考答案）
   → mammoth 转 HTML → 块级状态机 → ParsedQuestion[]
   → 图片从 data URI 提取到 data/media/，题干改写为 /api/media/<hash>.<ext>
   → 前端预览（错误阻断、警告提示）
   → PUT /teacher/exams/:id/questions（整卷替换）
        → 写入题目/测试点
        → capturePaperFromExam：自动沉淀试卷资产或追加版本
-  → POST /teacher/exams/:id/publish
+  → POST /teacher/exams/:id/publish { audience }
+       → snapshotAudience：应考学生快照到 exam_participants
+  → POST /teacher/exams/:id/close { action: 'collect' | 'discard' }
+  → POST /teacher/exams/:id/publish-results（全部答卷定稿后）
 ```
 
+发布范围的两种形态：`{ type: 'classes', classIds }` 按班圈选启用学生，`{ type: 'school' }` 圈选全部启用学生；名单在发布瞬间固定，之后新增或调班的学生不会自动加入。未带发布范围的历史考试没有 `exam_audiences` 记录，对所有启用学生可见（兼容旧数据）。
+
 解析阶段不写库，避免半成品污染试卷；写入时要求该卷还没有学生提交。图片按内容哈希去重写入 `data/media/`，试卷内容只保存引用地址，避免题干、试卷版本和学生取卷接口被 base64 撑大。
-试卷资产保存的是**不可变内容快照**，考试是快照的一次实例化：之后编辑考试题目不会改动历史版本，历史成绩也不会被修复。
+试卷资产保存的是**不可变内容快照**，考试是快照的一次实例化：之后编辑考试题目不会改动历史版本，历史成绩也不会被改写。
 
 ### 3.2 作答与评分
 
 ```text
 学生 GET /student/exams/:id
   → 无记录则创建 submission(in_progress)，返回裁剪后的题目（无答案、无隐藏用例）
-  → 前端自动保存 PUT /student/submissions/:id/draft
-  → 提交 POST .../submit
+  → 前端 900ms 防抖自动保存 PUT /student/submissions/:id/draft
+  → 提交 POST .../submit（幂等；已提交直接返回当前状态）
        → 补齐未作答题目的空记录
        → submission.status = grading
        → grading_tasks 插入 pending
   → worker 轮询取任务 → 逐题判分 → 写 answers.auto_*
        → submission.status = graded
+       → 失败时 task = failed、submission 回到 submitted，教师可重试
   → 学生端轮询 /student/submissions/:id 直到 graded
 ```
+
+考试结束时教师选择未交草稿的处理方式：`collect` 用最后保存的答案排队评分，`discard` 把答卷标记为 `discarded`（保留草稿便于审计，但不计入成绩与看板）。学生端倒计时取「开始时间 + 时长」与 `end_at` 的较早者；服务端提交时只兜底校验 `end_at`（60 秒容差）。
 
 ### 3.3 校准与发布
 
 ```text
-教师 GET /teacher/exams/:id/submissions（3 秒刷新）
+教师 GET /teacher/exams/:id/submissions（考试进行中每 3.5 秒刷新）
   → 打开单份答卷：题目 + 学生答案 + 自动评分证据
   → PATCH /teacher/answers/:id { finalScore, comment }
        → 更新 answers.final_score
        → 重算 submission.final_score = Σ COALESCE(final, auto)
        → 写 audit_logs
-  → POST /teacher/exams/:id/confirm-auto（未人工改分的题按自动分确认）
+  → GET/POST /teacher/exams/:id/confirm-auto（未人工改分的题按自动分确认）
+  → GET /teacher/exams/:id/progress（未开始 / 进行中 / 评分中 / 异常 / 待复核 / 已定稿）
+  → POST /teacher/submissions/:id/retry-grading（仅评分失败时）
   → POST /teacher/exams/:id/publish-results
+       → 必须已结束、有已交卷成绩，且没有进行中 / 评分中 / 异常 / 待复核的答卷
 ```
+
+「待复核」由 SQL 表达式统一判定（`server/exam-lifecycle.ts` 的 `reviewRequired`）：`needs_manual`、简答题、自动分为空、代码题未拿满分、或评分证据里标了 `needsManual` / `runtimeError` 的答题记录。发布成绩前的门槛与批改台、进度统计使用同一口径，避免前端各算一套。
 
 ### 3.4 图片与媒体
 
-- Word 导出的图片由 mammoth 转成 `data:image/...`，导入接口在返回预览前统一外置为 `/api/media/<sha256>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。
+- Word 导出的图片由 mammoth 转成 `data:image/...`，导入接口在返回预览前统一外置为 `/api/media/<32位哈希>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。
 - `data/media/` 与 `data/app.db` 同级；文件名取内容哈希，同一张图跨试卷/版本只存一份。`GET /api/media/:name` 只接受哈希文件名，命中后返回 `immutable` 长缓存。
 - 题干、答案解析、大题材料中的 `<img>` 都走同一套外置逻辑；保存整卷、单题编辑时也会再次外置，兼容旧客户端直接提交 data URI。
 - 手动新增题目可上传图片，编辑题干支持粘贴截图；题目列表对大题/小题图片显示缩略图，点击可放大。
@@ -151,7 +170,7 @@
        → 复制当前版本到新考试（questions / test_cases / sections）
        → 写 paper_usages，固定 paper_version_id
   → PATCH /teacher/papers/:id（名称、学科、年级、标签、归档）
-  → DELETE /teacher/papers/:id（仅无使用记录时允许；否则归档）
+  → DELETE /teacher/papers/:id（仅无使用记录时允许；有使用记录则拒绝并提示归档）
 
 教学资源 /teacher/resources
   → GET  /teacher/resources（内置模板 + 教师上传；支持 includeInactive）
@@ -200,7 +219,7 @@
 其他 AI 功能
   → callTeacherModel(teacherId, messages, options)
        → resolveAiConfig(teacherId) 解密 Key
-       → POST <baseUrl>/chat/completions（OpenAI 兼容）
+       → aiChatCompletionsUrl(baseUrl) 归一地址后 POST（OpenAI 兼容）
 ```
 
 设计取舍：
@@ -209,7 +228,9 @@
 - **Key 不明文落库**：API Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口和页面只返回末四位提示，保存/测试都不回显 Key。
 - **统一调用入口**：其他功能只依赖 `callTeacherModel`，不直接拼 HTTP 或读表；未配置时返回可展示的「请先在 AI 设置中配置」错误。
 - **自定义优先**：不预置服务商，教师直接填写地址和模型，统一走 OpenAI Chat Completions；支持 Ollama、vLLM、学校自建网关等。
-- **测试连接**：发送一条最小对话请求，失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
+- **地址归一**：`baseUrl` 去掉末尾斜杠后，若已是 `/chat/completions` 直接使用，否则补 `/chat/completions`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
+- **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
+- **消费者待接入**：当前版本没有任何业务功能调用 `callTeacherModel`；接口与加密存储已就绪，后续 AI 功能应复用该入口，不要各自拼 HTTP 或读明文 Key。
 - **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。
 
 ---
@@ -219,11 +240,13 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `classes` | name, grade, sort_order | 班级字典，按 sort_order 展示 |
-| `users` | username, password_hash, name, role, phone, student_no, class_id, is_active | 三类角色同表：admin / teacher / student；教师 username = phone（手机号唯一），学生通过 class_id 归属班级，student_no 唯一，is_active 控制登录 |
-| `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published | 状态机 draft→published→closed |
-| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json | 答案与代码配置存 JSON |
+| `users` | username, password_hash, name, role, phone, student_no, class_id, is_active, teacher_password_state | 三类角色同表：admin / teacher / student；教师 username = phone（手机号唯一），学生通过 class_id 归属班级，student_no 唯一，is_active 控制登录；`teacher_password_state` 区分初始密码（手机号）与教师自改密码 |
+| `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published, sections_json | 状态机 draft→published→closed；大题材料存 `sections_json` |
+| `exam_audiences` | exam_id (PK), type, class_ids_json | 发布范围快照：`school` 或 `classes`；没有记录表示旧版考试，对所有启用学生可见 |
+| `exam_participants` | exam_id, student_id (PK), class_id, class_name | 发布瞬间固定的应考名单，含当时的班级名，后续调班不影响本场 |
+| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | 答案与代码配置存 JSON；`needs_manual` 在导入/新增时算好 |
 | `test_cases` | question_id, seq, stdin, expected_stdout, score, visible | visible=1 学生可见 |
-| `submissions` | exam_id, student_id, status, auto_score, final_score, started_at, submitted_at | `UNIQUE(exam_id, student_id)` |
+| `submissions` | exam_id, student_id, status, auto_score, final_score, started_at, submitted_at, graded_at | `UNIQUE(exam_id, student_id)`；状态 in_progress / submitted / grading / graded / discarded |
 | `answers` | submission_id, question_id, raw_json, auto_score, auto_detail_json, final_score, comment | `UNIQUE(submission_id, question_id)` |
 | `grading_tasks` | submission_id, status, attempts, last_error | pending/running/done/failed |
 | `audit_logs` | actor_id, entity, entity_id, action, before_json, after_json, reason | 改分留痕 |
@@ -244,8 +267,12 @@
 - 管理员升级：旧版 `admin` 账号实际是教师角色，启动时升级为 `role='admin'`（姓名 `Admin`）；若其名下有考试，会先创建一个教师账号（用户名 `teacher`，密码沿用旧密码）承接历史考试，避免数据丢失。旧默认密码 `123456` 会升级为 `yby19980523`，管理员自行改过的密码保持不变。
 - 学生登录不验证密码：`student_no + name` 命中名册且 `is_active = 1` 即放行；适用于可信课堂，公网部署需加密码或统一身份认证。
 - 名册导入按 `student_no` 做幂等 upsert：已存在则更新姓名/班级并重新启用；文件内重复学号直接阻断整批导入。
-- 教师账号由管理员逐个新增：手机号唯一，同时作为登录账号和初始密码。
-- 删除教师时先清理 `grading_tasks`，再删除 `exams`，题目 / 答卷 / 成绩由外键级联清除；停用只改 `users.is_active`，不删除任何考试数据。
+- 教师账号由管理员逐个新增：手机号唯一，同时作为登录账号和初始密码；管理员改手机号时，只有仍处于初始密码状态的账号会同步新密码。
+- 删除教师前检查考试数与试卷资产数：任一大于 0 就拒绝（提示改用停用），不会级联删除成绩；删除时只解除教学资源的上传者关联。
+- 应考范围：发布时写 `exam_audiences` + `exam_participants`；学生列表、取卷、提交都通过 `hasAudienceAccess` / `studentCanAccess` 校验。没有 `exam_audiences` 的历史考试视为对全部启用学生开放。
+- 评分「待复核」口径集中在 `server/exam-lifecycle.ts` 的 `reviewRequired`，批改列表、进度统计、发布门槛共用，避免各处 SQL 漂移。
+- 上传上限：请求体 25MB、multipart 单文件 20MB / 最多 2 个文件；名册 10MB，单题图片 10MB，教学资源单文件 20MB。超过上限由 Fastify 或路由返回 413 / 400。
+- AI 配置：`teacher_ai_configs` 每位教师一行，Key 为 AES-256-GCM 密文 + 末四位提示；加密密钥由 `data/.secret` 派生，换机或删除该文件后旧 Key 无法解密。
 
 ---
 
@@ -266,8 +293,8 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 1. `shared/types.ts`：`QuestionType` 加枚举 + `AnswerSpec` 加分支。
 2. `shared/grading.ts`：加 `gradeObjective` 分支（若可自动判分）。
 3. `server/import/type-map.ts`：加题型别名；`server/import/docx.ts`（模板格式）与 `server/import/paper.ts`（真实试卷格式）各补答案解析与校验。
-4. 前端：`AnswerInput` 加渲染、`formatStudentAnswer` / `formatAnswerSpec` 加展示。
-5. 题库列表的 `TYPE_LABEL` / `TYPE_TONE` 补一条。
+4. 前端：`src/pages/student/Exam.tsx` 的 `QuestionInput` 加渲染，`src/format.ts` 的 `formatStudentAnswer` / `formatAnswerSpec` 加展示，`src/ui.tsx` 的 `TYPE_LABEL` / `TYPE_TONE` 补一条。
+5. `server/routes/teacher.ts` 的 `questionSchema` / 手动新增校验补题型分支，`needs_manual` 判定同步。
 
 ### 5.3 大题（材料题）与部分分
 
@@ -276,10 +303,13 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 - `questions.needs_manual` 在导入时算好（简答、无测试点的代码题、含人工空的填空），供批改列表统计「待人工复核」。
 
 ### 5.4 代码题
+
 - 每个测试点单独一次执行（隔离彻底、互不影响），超时后 `taskkill /T` 结束进程树。
+- 时间限制取自 `CodeSpec.timeLimitMs`（默认 2000ms），执行器再夹到 200–15000ms；stdout/stderr 各截断到 256KB，临时目录在结束后异步清理。
 - 未作答直接 0 分，不启动进程。
 - 运行时缺失时写入 `runtimeError`，题目记 0 分且界面明确提示，不静默失败。
 - 输出比对：`\r\n`→`\n`、去行尾空白、去末尾空行、`trim`。
+- **隔离现状**：子进程继承服务进程环境变量，与服务同用户；没有网络隔离、容器隔离，`CodeSpec.memoryLimitMb` 只是预留字段，执行器未强制。仅适用于可信内网，加固方向见「扩展点」。
 
 ---
 
@@ -287,17 +317,16 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 
 - 路由按角色分区，`RequireRole` 负责未登录跳转与越权重定向；管理员/教师/学生分别跳转 `/admin/login`、`/teacher/login`、`/student/login`，`/login` 为入口选择页。
 - 数据获取用 `fetch` 封装（`src/api.ts`），页面自行管理状态，未引入额外状态库。
-- 管理员端：独立 `AdminShell`（紫色主题）与「教师账号」一级入口，支持新增、编辑、启停、重置密码、批量操作与统计概览。
-- 教师端：考试管理、试卷库、学情看板、班级管理、教学资源五个一级入口；试卷 → 批改列表 → 单份批改用例层级导航。
-- 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 上传、手动增改、启停、软删除；模板统一从教学资源获取。
+- 管理员端：与教师端共用 `WorkspaceShell`，通过 `admin` 分支切换导航（工作台 / 教师账号）、角色色与账户菜单（无修改密码项）。
+- 教师端：考试管理、试卷库、学情看板、班级管理、教学资源、AI 设置六个一级入口；考试 → 批改列表 → 单份批改的层级导航，学生画像以抽屉呈现。
+- 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除；模板统一从教学资源获取。
 - 试卷库：资产列表 + 详情抽屉，维护版本、标签、使用记录；从资产新建未发布考试；使用 `TeacherPaperPreview` 预览任意版本内容。
 - 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
 - 学生端：列表 → 作答（单题 + 答题卡 + 倒计时 + 自动保存）→ 成绩（轮询至发布）。
-- 组件全部来自 **antd v6**（Layout / Menu / Table / Form / Upload / Modal / Statistic / Result 等），通过 `ConfigProvider` 统一主题色、圆角与字体；`src/theme.ts` 是唯一的主题入口。
-- **三套主题**：管理员端紫（`adminTheme`）、教师端蓝（`teacherTheme`）、学生端绿（`studentTheme`）。学生工作台与 `/student/login` 在 `ConfigProvider` 内嵌 `studentTheme`，并在容器上加 `.tone-student`；管理员工作台同理加 `.tone-admin`。页面里用 `var(--brand*)` 取色（`link-brand`、`option-list` 等 unlayered 规则优先于 antd 全局样式）。品牌标记 `BrandMark` 有 `tone="blue|green|purple"` 三种渐变。
-- 品牌名「智卷」的文字也要跟着角色走（`.wordmark-on-dark` / `.wordmark-ink`）：它包在 `<a>` 里，会被 antd 全局链接色染成蓝色，所以不能只靠继承。浏览器标签图标同理，`useFavicon(tone)`（`src/favicon.ts`）把 `link[rel=icon]` 换成 `favicon.svg`（蓝）、`favicon-green.svg`（绿）或 `favicon-purple.svg`（紫）。
-- 登录页左半的底色也分角色：`.login-hero` 是教师蓝，`.tone-student .login-hero` 覆盖成深青绿（绿光晕 + 青色补光），否则绿色 logo 会压在蓝底上。
-- 登录页左侧主视觉是纯 SVG（`src/pages/loginArt.tsx`），管理员入口复用教师端构图但使用紫色主色；教师端与学生端是两套不同构图，均不含文案。
+- 组件全部来自 **antd v6**（Layout / Menu / Table / Form / Upload / Modal / Statistic / Result 等），通过 `ConfigProvider` 统一主题；`src/tokens.css` 是设计令牌的唯一来源，`src/theme.ts` 把令牌映射成 antd token，`src/appearance.tsx` 负责浅色 / 深色 / 跟随系统。
+- **三套角色色**：`[data-ui-role='teacher|student|admin']` 在 `src/tokens.css` 中分别覆盖主要操作色（蓝 / 绿 / 紫），页面与登录页都从 `var(--ui-*)` 取色，不再维护三份 antd 主题对象。角色由路由前缀决定，`src/appearance.tsx` 在渲染时写入 `data-ui-role`；`BrandMark` 的 `tone` 只控制品牌图形渐变。
+- 品牌名「智卷」的文字也要跟着角色走：它包在 `<a>` 里，会被 antd 全局链接色染色，所以不能只靠继承。浏览器标签图标同理，`useFavicon(tone)`（`src/favicon.ts`）把 `link[rel=icon]` 换成 `favicon.svg`（蓝）、`favicon-green.svg`（绿）或 `favicon-purple.svg`（紫）；`src/brand.ts` 集中品牌名称与描述。
+- 登录页左半使用 `--ui-accent-surface`，因此会随角色（蓝 / 绿 / 紫）变化；左侧主视觉是纯 SVG（`src/pages/loginArt.tsx`），管理员入口复用教师端构图。
 - 布局与间距使用 **Tailwind CSS v4** 工具类（未引入 preflight，避免覆盖 antd 基础样式；在 `src/styles.css` 中补了边框与盒模型重置）。
 - 图表统一走 `src/charts/Chart.tsx`：按需注册 ECharts 模块（Bar / Line / Pie / Radar + Canvas），`ResizeObserver` 跟随容器缩放；学情看板路由使用 `React.lazy` 拆分，首屏不加载 ECharts。
 - 少量无法用组件表达的样式（题干 HTML 排版、代码编辑器、深色工具栏、登录渐变主视觉、侧边栏与图表容器）保留在 `src/styles.css`。
@@ -311,16 +340,19 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | --- | --- |
 | 学生偷看答案 | 服务端 DTO 裁剪，`answer`/`explain`/隐藏用例永不下发；提交前接口无答案字段 |
 | 改分无凭据 | 每次改分写 `audit_logs`（操作者、原值、新值、理由） |
-| 超时后仍提交 | 提交校验 `end_at`（留 60 秒容差） |
+| 超时后仍提交 | 提交校验 `end_at`（留 60 秒容差）；「开始时间 + 时长」由前端倒计时约束，服务端不强制 |
 | 重复提交 | 提交接口幂等：非 `in_progress` 直接返回已提交状态 |
 | 草稿丢失 | 前端 900ms 防抖自动保存 + 离开页面二次确认 |
-| 重新导入覆盖成绩 | 已存在提交时拒绝重新导入 / 删题 |
+| 重新导入覆盖成绩 | 已存在提交时拒绝重新导入 / 删题 / 改题型相关字段 |
 | 未录入学生登录 | 学生登录仅按 `student_no + name` 查 `role='student'` 且 `is_active=1`，无自助注册 |
 | 教师账号来源 | 教师不能自行注册，只能由管理员新增；手机号唯一，停用即无法登录 |
 | 学生冒用身份 | 当前为课堂信任模式，姓名+学号可被同学知晓；公网部署需加密码 / 验证码 / SSO |
 | 弱口令 | 管理员 / 教师口令均为 scrypt 加盐哈希；默认管理员 `admin/yby19980523`，教师初始密码为手机号，上线前应强制改密 |
-| 名册导入污染 | 先解析并做行级校验，任何错误整批不写入；学号 / 教师手机号唯一索引兜底 |
-| 代码滥用资源 | 超时、输出上限、临时目录、`-I` 隔离；**无容器隔离**，仅限可信内网 |
+| 名册导入污染 | 先解析并做行级校验，任何错误整批不写入；确认导入要求预检令牌（HMAC + 快照），学号 / 教师手机号唯一索引兜底 |
+| 考试越权访问 | 学生列表、取卷、提交都校验 `exam_audiences` / `exam_participants`；教师接口按 `teacher_id` 校验归属 |
+| 代码滥用资源 | 超时（200–15000ms）、输出上限 256KB、临时目录、Python `-I`；**无容器 / 网络 / 内存隔离，且继承服务环境变量**，仅限可信内网 |
+| AI Key 泄露 | AES-256-GCM 加密存储，接口只返回末四位；加密根密钥在 `data/.secret`，管理员无读取接口 |
+| 上传体积 | 请求体 25MB、multipart 单文件 20MB / 2 个；名册 10MB、图片 10MB、资源 20MB |
 | 会话 | HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天） |
 
 ---
@@ -329,14 +361,16 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 
 | 方向 | 落点 |
 | --- | --- |
+| 沙箱加固（P0） | 在 `server/runner/run.ts` spawn 前清洗环境变量、设置工作目录黑名单、限制网络与内存；保持 `runProgram` 签名不变 |
 | Docker 沙箱 | 实现 `CodeRunner` 接口，替换 `server/runner/run.ts` 的调用处 |
 | C++ / Java | runner 增加编译步骤与镜像；`CodeSpec.languages` 已支持多语言 |
-| AI 辅助评分 | worker 中对 `short` 题产出 `suggestedScore`，教师确认后才写 `final_score` |
+| AI 辅助评分 | worker 中对 `short` 题调用 `callTeacherModel` 产出 `suggestedScore`，教师确认后才写 `final_score` |
 | 题库 / 组卷 | 在 `paper_versions.content_json` 之上增加知识点/能力标签，或把题目拆成独立题库表再组卷 |
 | Excel 导出 | 看板已提供 CSV；新增 xlsx 可复用 `/teacher/analytics` 的学生行数据 |
 | 资源权限 | 当前教学资源为教师共享；如需教研组隔离，在 `teaching_resources` 增加 owner/role 过滤 |
-| 按班发布 | 增加 `exams.class_ids_json` 或 `exam_classes` 关联表，学生列表与发布接口按班过滤 |
+| 补考 / 单独授权 | 在 `exam_participants` 基础上增加单独加考与延长时间字段，发布后仍可追加名单 |
 | 学生密码 / SSO | 名册导入时生成初始口令，或接入学校统一身份认证；`users.password_hash` 已预留 |
+| 限流与审计 | 增加登录失败计数、接口限流与管理员操作导出；`audit_logs` 已覆盖管理、考试、判分与 AI 配置 |
 | 更多学情维度 | 在 `questions` 上增加知识点 / 能力标签，看板按标签聚合 |
 
 ---
