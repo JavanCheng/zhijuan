@@ -4,7 +4,7 @@
 
 ## 1. 这是什么
 
-「智卷」是单机 / 局域网形态的在线测评系统：管理员建教师 → 教师用 Word 出卷、用 Excel 导入名册 → 学生在线作答 → 客观题自动判分、代码题跑测试点 → 教师逐题校准 → 发布成绩与学情看板。
+「智卷」是单机 / 局域网形态的在线测评系统：管理员建教师 → 教师用 Word 或 AI 导入出卷、用 Excel 导入名册 → 学生在线作答 → 客观题自动判分、代码题跑测试点 → 教师逐题校准 → 发布成绩与学情看板。
 
 - 技术栈：React 19 + antd v6 + Tailwind v4 + ECharts 6（Vite 构建）｜ Fastify 5 + TypeScript（tsx 直跑）｜ SQLite（`node:sqlite`）｜ 内置 Python 运行时。
 - 单进程、单 SQLite 文件、无 Redis / Docker / CDN / 外网依赖；目标环境是学校机房或教师机。
@@ -36,10 +36,10 @@ server/                 后端（Fastify）
   resources.ts          内置教学资源登记、文件读取
   media.ts              data URI 图片外置、内容哈希落盘
   ai.ts                 AI 配置加解密、连接测试、callTeacherModel
-  import/               docx（格式分发 + 模板格式）、paper（真实卷）、html、students、type-map
+  import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷导入）、html、students、type-map
   runner/run.ts         子进程执行器（Python / Node）
   grading/worker.ts     400ms 轮询评分队列
-  routes/               auth admin teacher classes analytics papers resources media ai student
+  routes/               auth admin teacher classes analytics papers resources media ai ai-import student
 shared/                 前后端共享：types.ts、grading.ts、ai.ts、roster-preview.ts
 src/                    React 前端
   App.tsx               路由与三端工作台壳
@@ -82,6 +82,7 @@ runtime/                内置 Python（gitignored，可选）
 10. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
 11. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测只在 `server/grading/worker.ts`；「待复核」只在 `exam-lifecycle.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。
 12. **学生代码不可信**：执行器当前继承服务环境变量、与服务同用户、无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
+13. **AI 输出不可信**：AI 导入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后才允许走 `PUT /questions`；不要在路由里直接把模型输出写库。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
 
 ## 6. 编码约定
 
@@ -108,7 +109,7 @@ runtime/                内置 Python（gitignored，可选）
 
 1. `shared/types.ts`：`QuestionType`、`AnswerSpec`、`QUESTION_TYPE_LABEL`。
 2. `shared/grading.ts`：`gradeObjective` 分支（可自动判分时）。
-3. `server/import/type-map.ts`：别名与默认分值；`docx.ts` / `paper.ts` 补解析与校验。
+3. `server/import/type-map.ts`：别名与默认分值；`docx.ts` / `paper.ts` 补解析与校验；`ai-paper.ts` 的提示词与转换分支同步。
 4. `src/pages/student/Exam.tsx` 的 `QuestionInput`、`src/format.ts` 的展示函数、`src/ui.tsx` 的 `TYPE_LABEL` / `TYPE_TONE`。
 5. `server/routes/teacher.ts` 的 `questionSchema` 与手动新增校验；`needs_manual` 判定。
 6. 补一份导入样例 / 自检，并更新 `docs/word-template.md`。
@@ -139,6 +140,7 @@ runtime/                内置 Python（gitignored，可选）
 | 类型 | `pnpm typecheck` | 无 |
 | Word 解析 | `pnpm import:test`（可带两份 docx） | 无 |
 | AI 配置加密 / 连接 | `pnpm ai:check` | 无（临时库 + 本地 mock） |
+| AI 试卷导入 | `pnpm ai:import-check` | 无（临时库 + 本地 mock，:8797 / :8803） |
 | 管理员接口 | `pnpm exec tsx scripts/admin-api-check.ts` | 无（临时库） |
 | 考试生命周期 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
 | 名册预检 | `pnpm exec tsx scripts/roster-preview-check.ts` | 无（临时库） |
@@ -162,14 +164,15 @@ runtime/                内置 Python（gitignored，可选）
 
 ## 9. 常见坑
 
-- **端口冲突**：默认 8787；`ai:check` 用 8796 / 8802，真实卷脚本用 8799。被占用时先停旧进程，不要改脚本里的端口期望。
+- **端口冲突**：默认 8787；`ai:check` 用 8796 / 8802，`ai:import-check` 用 8797 / 8803，真实卷脚本用 8799。被占用时先停旧进程，不要改脚本里的端口期望。
 - **先构建再跑 UI 脚本**：`server/index.ts` 只托管 `dist/`；除 `ui-design-check.mjs`（走 Vite）外，浏览器脚本都需要先 `pnpm build`。未构建时访问 8787 会看到「前端尚未构建」。
 - **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
 - **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
 - **上传上限**：请求体 25MB、multipart 单文件 20MB / 2 个文件；名册 10MB、图片 10MB、资源 20MB。改上限时同步路由与文档。
 - **考试状态机**：`draft → published → closed`；只有 draft 可改题 / 删题 / 重新导入；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
 - **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
-- **AI 配置没有消费者**：不要假设某个页面已经在用 `callTeacherModel`；接入时记得处理未配置、超时、上游非 JSON 与错误信息脱敏。
+- **AI 导入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
+- **AI 输出不可直接信任**：AI 导入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。
 - **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
 - **代码执行继承环境变量**：任何新增敏感环境变量都可能被学生代码读取；加固前不要公网部署。
 - **管理员密码**：界面不支持修改内置 `admin` 密码；不要把它写进“已支持”的文档。

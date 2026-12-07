@@ -16,7 +16,8 @@
     "demo:data": "node scripts/seed-demo.mjs",
     "demo:reset": "node scripts/seed-demo.mjs --force",
     "smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1",
-    "ai:check": "node scripts/ai-config-check.mjs"
+    "ai:check": "node scripts/ai-config-check.mjs",
+    "ai:import-check": "tsx scripts/ai-import-check.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

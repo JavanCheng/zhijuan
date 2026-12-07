@@ -30,7 +30,7 @@
 │  ├─ routes/papers     试卷资产：版本、使用记录、从资产建考试       │
 │  ├─ routes/resources  教学资源：内置模板、上传、下载              │
 │  ├─ routes/media      题目图片读取（内容哈希文件名）              │
-│  ├─ routes/ai         教师 AI 配置：保存、测试、清除              │
+│  ├─ routes/ai         教师 AI 配置、AI 导入                        │
 │  └─ routes/student    取卷、草稿、提交、成绩                      │
 └───────┬───────────────────────┬────────────────────────────────┘
         │                       │
@@ -230,8 +230,31 @@
 - **自定义优先**：不预置服务商，教师直接填写地址和模型，统一走 OpenAI Chat Completions；支持 Ollama、vLLM、学校自建网关等。
 - **地址归一**：`baseUrl` 去掉末尾斜杠后，若已是 `/chat/completions` 直接使用，否则补 `/chat/completions`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
-- **消费者待接入**：当前版本没有任何业务功能调用 `callTeacherModel`；接口与加密存储已就绪，后续 AI 功能应复用该入口，不要各自拼 HTTP 或读明文 Key。
+- **消费者已接入**：AI 试卷导入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
 - **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。
+
+### 3.8 AI 试卷导入
+
+```text
+教师粘贴试卷文本 / 上传 .docx / .txt / .md
+  → POST /teacher/exams/:id/ai-import
+  → 提取纯文本（.docx 用 mammoth.extractRawText，其余按 UTF-8）
+  → callTeacherModel(system prompt + 数据围栏内的试卷文本)
+       → 首次输出不是合法 JSON 时，附上模型输出要求修正一次
+  → parseAiPaperResponse：
+       JSON 解析 → 题型/选项/答案/测试点校验 → HTML 清洗 → ImportResult
+  → 前端复用导入预览（错误阻断、警告提示）
+  → PUT /teacher/exams/:id/questions（原有确认入库路径）
+```
+
+设计取舍：
+
+- **预览不写库**：模型只产出 `ImportResult`，确认后仍走 Word 导入的整卷替换接口，复用难度校验、阅卷锁定与试卷资产沉淀。
+- **输出视为不可信**：先尝试严格 JSON（允许 Markdown 围栏和首尾说明），再逐题校验题型、选项、答案范围、填空空位与测试点分值；题干/解析/材料统一过 `sanitize`，非法结构记 error 阻断确认。
+- **只处理文本层**：`.docx` 只抽文字，扫描件/图片/PDF 不直接交给模型；文本上限 24,000 字，避免超出常见模型上下文。
+- **一次修复**：首次输出不是合法 JSON 时把原输出和修复要求追加到对话再请求一次；仍失败返回 422，不无限重试。
+- **分值兜底**：缺失分值按题型默认值处理并给 warning；测试点合计超过题目分值时按比例压缩，少于题目分值时提示剩余分数无法获得。
+- **复用配置**：未配置模型时返回「请先在 AI 设置中配置」；模型、Key 与请求都由服务端处理，Key 不出现在响应或日志里。
 
 ---
 
@@ -319,6 +342,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 - 数据获取用 `fetch` 封装（`src/api.ts`），页面自行管理状态，未引入额外状态库。
 - 管理员端：与教师端共用 `WorkspaceShell`，通过 `admin` 分支切换导航（工作台 / 教师账号）、角色色与账户菜单（无修改密码项）。
 - 教师端：考试管理、试卷库、学情看板、班级管理、教学资源、AI 设置六个一级入口；考试 → 批改列表 → 单份批改的层级导航，学生画像以抽屉呈现。
+- 考试详情：Word 导入与 AI 智能导入共用同一预览/确认弹窗；AI 结果额外显示模型、耗时与「必须核对」提示，未配置模型时直接引导到 AI 设置。
 - 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除；模板统一从教学资源获取。
 - 试卷库：资产列表 + 详情抽屉，维护版本、标签、使用记录；从资产新建未发布考试；使用 `TeacherPaperPreview` 预览任意版本内容。
 - 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
@@ -352,6 +376,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | 考试越权访问 | 学生列表、取卷、提交都校验 `exam_audiences` / `exam_participants`；教师接口按 `teacher_id` 校验归属 |
 | 代码滥用资源 | 超时（200–15000ms）、输出上限 256KB、临时目录、Python `-I`；**无容器 / 网络 / 内存隔离，且继承服务环境变量**，仅限可信内网 |
 | AI Key 泄露 | AES-256-GCM 加密存储，接口只返回末四位；加密根密钥在 `data/.secret`，管理员无读取接口 |
+| AI 输出不可信 | 强制 JSON + 逐题校验 + HTML 清洗；预览确认后才入库；提示词要求忽略文本内指令，但模型仍可能出错，必须人工核对 |
 | 上传体积 | 请求体 25MB、multipart 单文件 20MB / 2 个；名册 10MB、图片 10MB、资源 20MB |
 | 会话 | HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天） |
 
@@ -365,6 +390,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | Docker 沙箱 | 实现 `CodeRunner` 接口，替换 `server/runner/run.ts` 的调用处 |
 | C++ / Java | runner 增加编译步骤与镜像；`CodeSpec.languages` 已支持多语言 |
 | AI 辅助评分 | worker 中对 `short` 题调用 `callTeacherModel` 产出 `suggestedScore`，教师确认后才写 `final_score` |
+| AI 导入增强 | 接入 PDF 文本抽取 / OCR / 多模态模型，处理扫描件与题目图片；在现有 `ImportResult` 管线上扩展 |
 | 题库 / 组卷 | 在 `paper_versions.content_json` 之上增加知识点/能力标签，或把题目拆成独立题库表再组卷 |
 | Excel 导出 | 看板已提供 CSV；新增 xlsx 可复用 `/teacher/analytics` 的学生行数据 |
 | 资源权限 | 当前教学资源为教师共享；如需教研组隔离，在 `teaching_resources` 增加 owner/role 过滤 |
