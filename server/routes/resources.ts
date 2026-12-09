@@ -64,6 +64,13 @@ function contentDisposition(fileName: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
+// 模板下载时使用与按钮一致的名称，避免文件落到“真实试卷样例”等旧标题。
+const TEMPLATE_DOWNLOAD_NAMES: Record<string, string> = {
+  'question-template': '试卷模板.docx',
+  'paper-sample': '题目模板.docx',
+  'paper-sample-answer': '答案模板.docx',
+};
+
 export async function resourceRoutes(app: FastifyInstance): Promise<void> {
   app.get('/teacher/resources', async (req) => {
     requireTeacher(req);
@@ -193,6 +200,30 @@ export async function resourceRoutes(app: FastifyInstance): Promise<void> {
     return reply
       .header('Content-Type', row.mime_type)
       .header('Content-Disposition', contentDisposition(row.file_name))
+      .header('Content-Length', buffer.length)
+      .send(buffer);
+  });
+
+  // 录入面板使用稳定的内置 key 下载模板，不依赖数据库自增 id。
+  app.get('/teacher/resources/builtin/:key/download', async (req, reply) => {
+    requireTeacher(req);
+    const key = (req.params as { key: string }).key;
+    const row = get<TeachingResourceRow>(
+      "SELECT * FROM teaching_resources WHERE builtin_key = ? AND storage_kind = 'builtin'",
+      key,
+    );
+    if (!row || !row.is_active) throw new HttpError(404, '资源不存在或已停用');
+    let buffer: Buffer;
+    try {
+      buffer = readResource(row);
+    } catch (error) {
+      throw new HttpError(404, (error as Error).message);
+    }
+    run('UPDATE teaching_resources SET download_count = download_count + 1 WHERE id = ?', row.id);
+    const fileName = TEMPLATE_DOWNLOAD_NAMES[key] ?? row.file_name;
+    return reply
+      .header('Content-Type', row.mime_type)
+      .header('Content-Disposition', contentDisposition(fileName))
       .header('Content-Length', buffer.length)
       .send(buffer);
   });

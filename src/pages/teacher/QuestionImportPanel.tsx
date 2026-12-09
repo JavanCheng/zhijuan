@@ -4,7 +4,7 @@ import type { UploadProps } from 'antd';
 import {
   CopyOutlined,
   FileWordOutlined,
-  FolderOpenOutlined,
+  DownloadOutlined,
   FormOutlined,
   InboxOutlined,
   PaperClipOutlined,
@@ -43,7 +43,6 @@ export function QuestionImportPanel({
   onPreview,
   onManual,
   onAiSettings,
-  onTemplates,
 }: {
   examId: number;
   hasQuestions: boolean;
@@ -53,7 +52,6 @@ export function QuestionImportPanel({
   onPreview: (result: ImportResult) => void;
   onManual: () => void;
   onAiSettings: () => void;
-  onTemplates: () => void;
 }) {
   const { message } = AntApp.useApp();
   const [mode, setMode] = useState<ImportMode | null>(null);
@@ -217,8 +215,16 @@ export function QuestionImportPanel({
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(false)}>解析并预览</Button>
-                <Button type="link" size="small" className="!px-0" disabled={importing} onClick={() => void importSample()}>用示例试卷试试</Button>
-                <Button type="link" size="small" className="!px-0 sm:!ml-auto" icon={<FolderOpenOutlined />} onClick={onTemplates}>Word 模板</Button>
+                <Button type="link" size="small" className="!px-0" disabled={importing} onClick={() => void importSample()}>用示例模板试试</Button>
+                <Button
+                  type="link"
+                  size="small"
+                  className="!ml-auto !px-0"
+                  icon={<DownloadOutlined />}
+                  href="/api/teacher/resources/builtin/question-template/download"
+                >
+                  试卷模板
+                </Button>
               </div>
             </>
           ) : null}
@@ -243,8 +249,13 @@ export function QuestionImportPanel({
                   {files.answer ? <SelectedFile file={files.answer} onRemove={() => setFiles((current) => ({ ...current, answer: undefined }))} /> : null}
                 </div>
               </div>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(true)}>解析并预览</Button>
+                <Button type="link" size="small" className="!px-0" disabled={importing} onClick={() => void importSample()}>用示例模板试试</Button>
+                <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Button type="link" size="small" className="!px-0" icon={<DownloadOutlined />} href="/api/teacher/resources/builtin/paper-sample/download">题目模板</Button>
+                  <Button type="link" size="small" className="!px-0" icon={<DownloadOutlined />} href="/api/teacher/resources/builtin/paper-sample-answer/download">答案模板</Button>
+                </div>
               </div>
             </>
           ) : null}

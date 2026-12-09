@@ -437,7 +437,6 @@ export function TeacherExam() {
                 onPreview={(result) => { setImportResult(result); setImportOpen(true); }}
                 onManual={() => setCreatingQuestion(true)}
                 onAiSettings={() => navigate('/teacher/ai')}
-                onTemplates={() => navigate('/teacher/resources?category=exam')}
               />
             </>
           ) : null}
