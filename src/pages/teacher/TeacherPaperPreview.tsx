@@ -1,8 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeftOutlined, CheckOutlined, ClockCircleOutlined, EyeOutlined, FileTextOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeftOutlined, CalendarOutlined, CheckOutlined, ClockCircleOutlined, EyeOutlined, FileTextOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import type { ExamStatus, QuestionSection, QuestionTeacher } from '../../../shared/types';
-import { scoreText, typeLabel } from '../../format';
+import { formatDate, scoreText, typeLabel } from '../../format';
 import './teacher-paper-preview.css';
 
 export interface PreviewPaper {
@@ -13,12 +13,15 @@ export interface PreviewPaper {
   sections: QuestionSection[];
   totalScore: number;
   durationMin?: number;
+  startAt?: string | null;
+  endAt?: string | null;
 }
 
 interface TeacherPaperPreviewProps {
   exam: PreviewPaper;
   onBack?: () => void;
   draft?: boolean;
+  actions?: ReactNode;
 }
 
 interface PaperGroup {
@@ -152,7 +155,7 @@ function AnswerPreview({ question }: { question: QuestionTeacher }) {
   return reference ? <div className="teacher-paper-reference-text">{reference}</div> : <NoReference>{question.needsManual ? '未提供参考答案 · 由教师人工评分' : undefined}</NoReference>;
 }
 
-export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam.status === 'draft' }: TeacherPaperPreviewProps) {
+export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam.status === 'draft', actions }: TeacherPaperPreviewProps) {
   const groups = useMemo(() => groupQuestions(exam.questions, exam.sections), [exam.questions, exam.sections]);
   const questionCount = exam.questions.length;
   const missingCount = exam.questions.filter((question) => !hasReference(question)).length;
@@ -170,7 +173,12 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
 
   return (
     <div className="teacher-paper-preview" aria-label="试卷预览">
-      {onBack && <Button className="teacher-paper-back" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>返回考试列表</Button>}
+      {(onBack || actions) ? (
+        <div className="teacher-paper-toolbar">
+          {onBack ? <Button className="teacher-paper-back" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>返回考试列表</Button> : <span />}
+          {actions ? <div className="teacher-paper-actions">{actions}</div> : null}
+        </div>
+      ) : null}
       <header className="teacher-paper-hero">
         <div className="teacher-paper-hero-main">
           <div className="teacher-paper-eyebrow"><EyeOutlined aria-hidden="true" /> 试卷预览 <span>{draft ? '未发布' : '只读'}</span></div>
@@ -179,6 +187,12 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
           <div className="teacher-paper-meta">
             <span><FileTextOutlined aria-hidden="true" /> {questionCount} 题 · 满分 {scoreText(exam.totalScore)} 分</span>
             {exam.durationMin ? <span><ClockCircleOutlined aria-hidden="true" /> {exam.durationMin} 分钟</span> : null}
+            {exam.startAt || exam.endAt ? (
+              <span>
+                <CalendarOutlined aria-hidden="true" />
+                {exam.startAt ? formatDate(exam.startAt) : '不限'} 至 {exam.endAt ? formatDate(exam.endAt) : '不限'}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="teacher-paper-reference-banner"><CheckOutlined aria-hidden="true" /><div><strong>教师核对版</strong><p>按学生答题样式展示，已填入参考答案。此预览不记录作答。</p></div></div>

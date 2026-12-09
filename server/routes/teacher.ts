@@ -149,34 +149,82 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/teacher/exams/:id', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
+    if (exam.status !== 'draft') throw new HttpError(409, '请先撤回考试，再修改考试信息');
     const body = z
       .object({
         title: z.string().trim().min(1).max(120).optional(),
         description: z.string().max(2000).optional(),
         durationMin: z.number().int().min(1).max(600).optional(),
-        startAt: z.string().nullable().optional(),
-        endAt: z.string().nullable().optional(),
+        startAt: z.string().trim().min(1).max(40).nullable().optional(),
+        endAt: z.string().trim().min(1).max(40).nullable().optional(),
       })
       .safeParse(req.body);
-    if (!body.success) throw new HttpError(400, '参数不合法');
+    if (!body.success) throw new HttpError(400, '考试信息不合法，请检查标题、时长与时间');
 
-    run(
-      'UPDATE exams SET title = ?, description = ?, duration_min = ?, start_at = ?, end_at = ? WHERE id = ?',
-      body.data.title ?? exam.title,
-      body.data.description ?? exam.description,
-      body.data.durationMin ?? exam.duration_min,
-      body.data.startAt === undefined ? exam.start_at : body.data.startAt,
-      body.data.endAt === undefined ? exam.end_at : body.data.endAt,
-      exam.id,
-    );
+    const normalizeTime = (value: string | null | undefined, label: string): string | null | undefined => {
+      if (value === undefined) return undefined;
+      if (value === null) return null;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new HttpError(400, `${label}格式不正确`);
+      return date.toISOString();
+    };
+    const startAt = normalizeTime(body.data.startAt, '开始时间');
+    const endAt = normalizeTime(body.data.endAt, '结束时间');
+    const nextStart = startAt === undefined ? exam.start_at : startAt;
+    const nextEnd = endAt === undefined ? exam.end_at : endAt;
+    if (nextStart && nextEnd && new Date(nextEnd).getTime() <= new Date(nextStart).getTime()) {
+      throw new HttpError(400, '结束时间必须晚于开始时间');
+    }
+
+    const next = {
+      title: body.data.title ?? exam.title,
+      description: body.data.description ?? exam.description,
+      durationMin: body.data.durationMin ?? exam.duration_min,
+      startAt: nextStart,
+      endAt: nextEnd,
+    };
+    tx(() => {
+      run(
+        'UPDATE exams SET title = ?, description = ?, duration_min = ?, start_at = ?, end_at = ? WHERE id = ?',
+        next.title,
+        next.description,
+        next.durationMin,
+        next.startAt,
+        next.endAt,
+        exam.id,
+      );
+      audit(user.id, 'exam', exam.id, 'edit_exam', {
+        title: exam.title,
+        description: exam.description,
+        durationMin: exam.duration_min,
+        startAt: exam.start_at,
+        endAt: exam.end_at,
+      }, next);
+    });
     return examDetail(get<ExamRow>('SELECT * FROM exams WHERE id = ?', exam.id)!);
   });
 
+  // 删除考试：任意状态都可删。连同答卷、评分任务与应考名单一起清理；
+  // 试卷库中已归档的试卷资产保留，只移除这场考试的使用记录（外键级联）。
   app.delete('/teacher/exams/:id', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
-    if (exam.status !== 'draft') throw new HttpError(400, '只有未发布的考试可以删除');
-    run('DELETE FROM exams WHERE id = ?', exam.id);
+    const counts = get<{ submissions: number; questions: number }>(
+      `SELECT (SELECT COUNT(*) FROM submissions WHERE exam_id = ?) AS submissions,
+              (SELECT COUNT(*) FROM questions WHERE exam_id = ?) AS questions`,
+      exam.id,
+      exam.id,
+    );
+    tx(() => {
+      run('DELETE FROM grading_tasks WHERE submission_id IN (SELECT id FROM submissions WHERE exam_id = ?)', exam.id);
+      audit(user.id, 'exam', exam.id, 'delete_exam', {
+        title: exam.title,
+        status: exam.status,
+        submissionCount: counts?.submissions ?? 0,
+        questionCount: counts?.questions ?? 0,
+      }, null);
+      run('DELETE FROM exams WHERE id = ?', exam.id);
+    });
     return { ok: true };
   });
 
@@ -489,6 +537,23 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       capturePaperFromExam(user.id, exam.id, { note: '从考试发布' });
       audit(user.id, 'exam', exam.id, 'publish', null, { audience });
       return { ok: true, totalScore: stats.totalScore, audience };
+    });
+  });
+
+  // 撤回发布：仅限还没有学生开始作答时。撤回后回到未发布状态，可继续修改题目与考试信息。
+  app.post('/teacher/exams/:id/withdraw', async (req) => {
+    const user = requireTeacher(req);
+    return tx(() => {
+      const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
+      if (exam.status !== 'published') throw new HttpError(409, '只有进行中的考试可以撤回');
+      const submitted = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?', exam.id)?.c ?? 0;
+      if (submitted > 0) throw new HttpError(409, `已有 ${submitted} 名学生开始作答，不能撤回`);
+      const audience = examDetail(exam).audience;
+      run('DELETE FROM exam_audiences WHERE exam_id = ?', exam.id);
+      run('DELETE FROM exam_participants WHERE exam_id = ?', exam.id);
+      run("UPDATE exams SET status = 'draft', results_published = 0 WHERE id = ?", exam.id);
+      audit(user.id, 'exam', exam.id, 'withdraw', { audience }, null);
+      return { ok: true };
     });
   });
 

@@ -112,10 +112,33 @@ export function TeacherHome() {
     }
   }
 
-  function removeExam(exam: ExamCard) {
+  function withdrawExam(exam: ExamCard) {
     modal.confirm({
-      title: '删除未发布考试',
-      content: `确定删除「${exam.title}」及其题目吗？该操作不可恢复。`,
+      title: '撤回考试',
+      content: `撤回后「${exam.title}」回到未发布状态，学生将无法看到。`,
+      okText: '确认撤回',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await post(`/api/teacher/exams/${exam.id}/withdraw`);
+          void message.success('考试已撤回，可以继续修改');
+          await load();
+        } catch (err) {
+          void message.error(err instanceof Error ? err.message : '撤回失败');
+          throw err;
+        }
+      },
+    });
+  }
+
+  function removeExam(exam: ExamCard) {
+    const active = exam.progress.inProgress;
+    const submissions = exam.submissionCount + active;
+    modal.confirm({
+      title: submissions ? '删除考试及全部答卷' : '删除考试',
+      content: submissions
+        ? `「${exam.title}」已有 ${submissions} 份答卷，删除后将同时移除答卷、评分记录和题目，且不可恢复。${active ? `当前还有 ${active} 人正在作答。` : ''}`
+        : `删除「${exam.title}」后学生将无法看到这场考试，且不可恢复。`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -123,7 +146,7 @@ export function TeacherHome() {
         try {
           await del(`/api/teacher/exams/${exam.id}`);
           setExams((old) => old?.filter((entry) => entry.id !== exam.id) ?? null);
-          void message.success('未发布考试已删除');
+          void message.success('考试已删除');
           await load();
         } catch (err) {
           void message.error(err instanceof Error ? err.message : '删除失败');
@@ -185,7 +208,10 @@ export function TeacherHome() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     {action.to !== detail ? <Button onClick={() => navigate(detail, { state: { returnTo } })}>试卷预览</Button> : null}
-                    {exam.status === 'draft' ? <Button type="text" danger onClick={() => removeExam(exam)}>删除</Button> : null}
+                    {exam.status === 'published' && exam.submissionCount === 0 && exam.progress.inProgress === 0 ? (
+                      <Button type="text" onClick={() => withdrawExam(exam)}>撤回</Button>
+                    ) : null}
+                    <Button type="text" danger onClick={() => removeExam(exam)}>删除</Button>
                     <Button type="primary" onClick={() => navigate(action.to, { state: { returnTo } })}>{action.label}</Button>
                   </div>
                 </div>

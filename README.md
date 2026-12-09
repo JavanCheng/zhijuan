@@ -97,13 +97,14 @@
 | --- | --- |
 | 班级管理 | 新建 / 重命名 / 删除空班级；Excel、CSV 或手动添加学生；支持编辑、停用、删除与恢复登录 |
 | 名册导入 | 按「班级 / 姓名 / 学号」导入 `.xlsx`、`.xls`、`.csv`；先预检再确认，自动创建班级、按学号更新学生 |
-| 建考试 | 标题、说明、时长（1–600 分钟） |
+| 建考试 | 标题、说明、时长（1–600 分钟）；未发布时可在「考试设置」里随时改标题、说明、时长与开放时间 |
 | 试卷库 | 考试发布后自动沉淀试卷资产；保存版本、标签、学科/年级与使用记录，可从历史试卷直接新建考试 |
 | 教学资源 | 内置题目模板、名册模板、真实试卷样例；支持上传 Word / Excel / PDF / PPT / 图片等共享资源，先看详情再下载 |
 | Word 录入 | 先选场景：**标准试卷**（题目与答案同文档）或 **题目、答案分开**（两份 `.docx`）；录入先解析预览、标出错误与警告，确认后再入库 |
 | AI 智能录入 | 用教师自己配置的模型，把上传的 `.docx / .txt / .md` 试卷整理成标准题目；不要求固定排版，同样先预览、逐题核对，再确认写入 |
 | 题目管理 | 查看六种题型、手动新增题目、修改题干 / 解析 / 分值 / 选项 / 答案、删除题目、查看答案与测试点；题干支持上传图片与粘贴截图 |
-| 发布 / 结束 | 未发布 → 进行中 → 已结束；发布时固定应考名单；结束时可选择「按已保存内容收卷」或「未交草稿不计入」 |
+| 发布 / 结束 | 未发布 → 进行中 → 已结束；发布时固定应考名单；进行中且无人作答可撤回为未发布；结束时可选择「按已保存内容收卷」或「未交草稿不计入」 |
+| 删除考试 | 任意状态都可删除；连同题目、应考名单、答卷与评分记录一起清理，试卷库中已归档的试卷保留 |
 | 批改台 | 学生列表、班级筛选、自动分、最终分、待校准题数，考试进行中每 3.5 秒刷新 |
 | 逐题校准 | 改分 + 评语，改动写入审计日志；可一键确认全部自动分；评分异常可重新排队 |
 | 成绩发布 | 结束考试且全部答卷完成评分 / 复核后，才能发布；发布后学生可见每题得分、参考答案、解析；支持撤回 |
@@ -585,7 +586,7 @@ zhijuan/
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET/POST | `/api/teacher/exams` | 列表 / 新建 |
-| GET/PATCH/DELETE | `/api/teacher/exams/:id` | 详情 / 修改 / 删除未发布考试 |
+| GET/PATCH/DELETE | `/api/teacher/exams/:id` | 详情 / 修改考试信息（仅未发布）/ 删除考试（任意状态，级联清理答卷与评分任务） |
 | POST | `/api/teacher/exams/:id/import` | 解析 Word（multipart，可同时传 `paper` + `answer`；或 `{"sample":true}`） |
 | POST | `/api/teacher/exams/:id/ai-import` | AI 解析试卷：JSON `{ text }`，或 multipart 上传 `file`（`.docx/.txt/.md`）；只返回预览，不写库 |
 | PUT | `/api/teacher/exams/:id/questions` | 整卷写入（覆盖，仅未发布且无提交） |
@@ -593,6 +594,7 @@ zhijuan/
 | POST | `/api/teacher/exams/:id/questions` | 手动新增一道题（追加到卷末） |
 | PATCH/DELETE | `/api/teacher/questions/:id` | 改题干 / 解析 / 分值 / 选项 / 答案；删题 |
 | POST | `/api/teacher/exams/:id/publish` | 发布，必须带 `{ audience: { type: "classes", classIds } \| { type: "school" } }` |
+| POST | `/api/teacher/exams/:id/withdraw` | 撤回发布：仅进行中且无人作答时可用；清空应考名单并回到未发布 |
 | POST | `/api/teacher/exams/:id/close` | 结束考试，`{ action: "collect" \| "discard" }` 处理未交草稿 |
 | POST | `/api/teacher/exams/:id/publish-results` | 发布 / 撤回成绩（`{ published: boolean }`） |
 | GET | `/api/teacher/exams/:id/progress` | 答卷进度（未开始 / 进行中 / 评分中 / 异常 / 待复核 / 已定稿） |

@@ -39,7 +39,7 @@ try {
   student('a0-disabled', classA, 0);
   student('b1', classB);
 
-  const call = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, sid: string | null, status: number, payload?: Record<string, unknown>) => {
+  const call = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, sid: string | null, status: number, payload?: Record<string, unknown>) => {
     const response = await app.inject({ method, url: `/api${url}`, cookies: sid ? { sid } : undefined, payload });
     assert.equal(response.statusCode, status, `${method} ${url}: ${response.body}`);
     return response;
@@ -129,7 +129,50 @@ try {
   assert.equal(secondProgress.inProgress, 0);
   await call('POST', `/student/submissions/${discardedId}/submit`, a3Sid, 409);
   await call('POST', `${second.tool}/publish-results`, teacherSid, 409, { published: true });
-  console.log('考试闭环 API 回归通过：定向发卷、转班后应考名单固定、未交卷、收卷与不收草稿、评分异常、人工复核和成绩发布。');
+  await call('POST', `${second.tool}/withdraw`, teacherSid, 409);
+
+  // 未发布时随时改标题、说明和考试时间；发布后无人作答可撤回，撤回后重新开放编辑。
+  const third = create('可撤回考试');
+  const startAt = '2027-01-01T01:00:00.000Z';
+  const endAt = '2027-01-01T02:30:00.000Z';
+  const edited = (await call('PATCH', third.tool, teacherSid, 200, {
+    title: '撤回后改名',
+    description: '新的考试说明',
+    durationMin: 45,
+    startAt,
+    endAt,
+  })).json<ExamDetailTeacher>();
+  assert.equal(edited.title, '撤回后改名');
+  assert.equal(edited.description, '新的考试说明');
+  assert.equal(edited.durationMin, 45);
+  assert.equal(edited.startAt, startAt);
+  assert.equal(edited.endAt, endAt);
+  await call('PATCH', third.tool, teacherSid, 400, { startAt: endAt, endAt: startAt });
+  await call('POST', `${third.tool}/publish`, teacherSid, 200, { audience: { type: 'classes', classIds: [classA] } });
+  await call('POST', `${third.tool}/publish`, teacherSid, 409, { audience: { type: 'classes', classIds: [classA] } });
+  await call('POST', `${third.tool}/withdraw`, teacherSid, 200);
+  const withdrawn = (await call('GET', third.tool, teacherSid, 200)).json<ExamDetailTeacher>();
+  assert.equal(withdrawn.status, 'draft');
+  assert.equal(withdrawn.audience, null);
+  assert.ok(!(await listOf(a1Sid)).some((exam) => exam.id === third.id));
+  await call('PATCH', third.tool, teacherSid, 200, { title: '撤回后继续编辑', startAt: null, endAt: null });
+  await call('POST', `${third.tool}/publish`, teacherSid, 200, { audience: { type: 'classes', classIds: [classA] } });
+
+  // 已发布考试可直接删除；有答卷时也允许，答卷与评分任务随考试级联清理。
+  const fourth = create('删除进行中考试');
+  await call('POST', `${fourth.tool}/publish`, teacherSid, 200, { audience: { type: 'classes', classIds: [classA] } });
+  const fourthSubmission = await open(fourth.student, a2Sid);
+  await save(fourthSubmission, a2Sid, fourth.questionId);
+  await call('POST', `/student/submissions/${fourthSubmission}/submit`, a2Sid, 200);
+  await call('POST', `${fourth.tool}/withdraw`, teacherSid, 409);
+  await call('DELETE', third.tool, teacherSid, 200);
+  await call('GET', third.tool, teacherSid, 404);
+  await call('DELETE', fourth.tool, teacherSid, 200);
+  await call('GET', fourth.tool, teacherSid, 404);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?').get(fourth.id).c, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM grading_tasks WHERE submission_id = ?').get(fourthSubmission).c, 0);
+  assert.ok(!(await listOf(a2Sid)).some((exam) => exam.id === fourth.id));
+  console.log('考试闭环 API 回归通过：定向发卷、转班后应考名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布及删除考试。');
 } finally {
   await app.close();
   db.close();

@@ -72,10 +72,10 @@ runtime/                内置 Python（gitignored，可选）
 
 1. **答案不下发**：学生 DTO 只给题干、选项、空数、公开 / 零分样例，绝不包含 `answer_json`、解析、隐藏测试点。新增学生接口时复用 `serialize.ts` 的 `toQuestionStudent`（当前取卷路由仍是内联组装，改到该处时应优先收敛过去），不要另写一套裁剪逻辑。
 2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。
-3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。
+3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。撤回发布时必须清空这两张表，避免残留名单。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
 5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。
-6. **审计留痕**：改分、确认自动分、考试发布 / 结束 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。新增敏感写操作时补 `audit()`。
+6. **审计留痕**：改分、确认自动分、考试信息修改 / 发布 / 撤回 / 结束 / 删除 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。新增敏感写操作时补 `audit()`。
 7. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
 8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，种子逻辑必须幂等。不要写会删除真实数据的迁移；旧演示数据清理只在 `db.ts` 的严格条件下执行。
 9. **图片外置**：HTML 中的 `data:image/...` 在录入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
@@ -171,7 +171,8 @@ runtime/                内置 Python（gitignored，可选）
 - **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
 - **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
 - **上传上限**：请求体 55MB、multipart 单文件 50MB / 2 个文件；AI 试卷 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB。改上限时同步路由与文档。
-- **考试状态机**：`draft → published → closed`；只有 draft 可改题 / 删题 / 重新录入；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
+- **考试状态机**：`draft ↔ published → closed`；只有 draft 可改题 / 删题 / 重新录入 / 改考试信息；`published` 且没有任何 submission 时可撤回为 draft，撤回清空 `exam_audiences` / `exam_participants`；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
+- **删除考试**：任意状态都可删，级联清理题目、测试点、应考名单、答卷、答案与 `grading_tasks`；`paper_usages` 随考试删除，但 `papers` / `paper_versions` 保留。
 - **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
 - **AI 输出不可直接信任**：AI 录入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。

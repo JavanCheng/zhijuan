@@ -106,9 +106,14 @@
   → POST /teacher/exams/:id/publish { audience }
        → snapshotAudience：应考学生快照到 exam_participants
        → capturePaperFromExam：发布时自动沉淀试卷资产或追加版本
+  → POST /teacher/exams/:id/withdraw（仅 published 且无 submission）
+       → 清空 exam_audiences / exam_participants，回到 draft
   → POST /teacher/exams/:id/close { action: 'collect' | 'discard' }
   → POST /teacher/exams/:id/publish-results（全部答卷定稿后）
+  → DELETE /teacher/exams/:id（任意状态，连同答卷与评分任务）
 ```
+
+未发布时可用 `PATCH /teacher/exams/:id` 修改标题、说明、时长与开始 / 结束时间；发布后必须先把无人作答的考试撤回为 draft 才能继续改题和考试信息。撤回不会删除发布时已沉淀的试卷资产。删除考试会级联清理题目、应考名单、答卷与评分任务，但同样保留试卷库中的资产。
 
 发布范围的两种形态：`{ type: 'classes', classIds }` 按班圈选启用学生，`{ type: 'school' }` 圈选全部启用学生；名单在发布瞬间固定，之后新增或调班的学生不会自动加入。未带发布范围的历史考试没有 `exam_audiences` 记录，对所有启用学生可见（兼容旧数据）。
 
@@ -265,7 +270,7 @@
 | --- | --- | --- |
 | `classes` | name, grade, sort_order | 班级字典，按 sort_order 展示 |
 | `users` | username, password_hash, name, role, phone, student_no, class_id, is_active, teacher_password_state | 三类角色同表：admin / teacher / student；教师 username = phone（手机号唯一），学生通过 class_id 归属班级，student_no 唯一，is_active 控制登录；`teacher_password_state` 区分初始密码（手机号）与教师自改密码 |
-| `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published, sections_json | 状态机 draft→published→closed；大题材料存 `sections_json` |
+| `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published, sections_json | 状态机 draft↔published→closed（published 无人作答可撤回 draft）；大题材料存 `sections_json` |
 | `exam_audiences` | exam_id (PK), type, class_ids_json | 发布范围快照：`school` 或 `classes`；没有记录表示旧版考试，对所有启用学生可见 |
 | `exam_participants` | exam_id, student_id (PK), class_id, class_name | 发布瞬间固定的应考名单，含当时的班级名，后续调班不影响本场 |
 | `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | 答案与代码配置存 JSON；`needs_manual` 在录入/新增时算好 |
@@ -285,7 +290,7 @@
 - 时间统一存 ISO 字符串（UTC），前端按本地时区展示。
 - `answers.raw_json` 按题型存不同结构（`{key}` / `{keys}` / `{value}` / `{blanks}` / `{text}` / `{language,code}`）。
 - `auto_detail_json` 保存可解释证据，教师端直接渲染。
-- 题目/测试点删除依赖外键 `ON DELETE CASCADE`，并发一致性靠单进程串行写。
+- 题目/测试点删除依赖外键 `ON DELETE CASCADE`，并发一致性靠单进程串行写；删除考试前额外清理 `grading_tasks`，避免评分 worker 留下孤儿任务。
 - 老库升级：启动时检测 `users.class_id`、`users.is_active`、`users.phone`，缺失则 `ALTER TABLE`；并尝试创建 `student_no` 与教师 `phone` 唯一索引。
 - 班级/名册不再自动种子化：空库只有管理员。旧版本写入的 3 个演示班 + 36 名学生，仅在「无考试、无提交、数据与演示种子完全一致」时被安全清理，避免用户误以为班级是写死的。
 - 管理员升级：旧版 `admin` 账号实际是教师角色，启动时升级为 `role='admin'`（姓名 `Admin`）；若其名下有考试，会先创建一个教师账号（用户名 `teacher`，密码沿用旧密码）承接历史考试，避免数据丢失。旧默认密码 `123456` 会升级为 `yby19980523`，管理员自行改过的密码保持不变。

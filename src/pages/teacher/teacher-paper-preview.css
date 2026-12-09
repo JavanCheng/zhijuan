@@ -11,7 +11,10 @@
   color: var(--ui-content-primary);
 }
 
-.teacher-paper-preview .teacher-paper-back { margin: 0 0 10px -8px; }
+.teacher-paper-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 10px; }
+.teacher-paper-preview .teacher-paper-back { margin: 0 0 0 -8px; }
+.teacher-paper-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
 
 .teacher-paper-hero {
   display: grid;

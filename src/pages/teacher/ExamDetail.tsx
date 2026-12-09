@@ -13,6 +13,7 @@ import {
   Spin,
   Steps,
   Table,
+  Tooltip,
 } from 'antd';
 import type { TableProps } from 'antd';
 import {
@@ -21,6 +22,8 @@ import {
   DeleteOutlined,
   DownOutlined,
   RightOutlined,
+  RollbackOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 import { api, del, patch, post, put } from '../../api';
 import type { ExamDetailTeacher, ImportResult, ParsedQuestion, QuestionTeacher } from '../../../shared/types';
@@ -30,8 +33,9 @@ import { TeacherPaperPreview } from './TeacherPaperPreview';
 import { QuestionImportPanel } from './QuestionImportPanel';
 import { QuestionCreator } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
+import { ExamSettingsModal } from './ExamSettingsModal';
 import './paper-workspace.css';
-import { formatAnswerSpec, imageSources, scoreText, stripHtml } from '../../format';
+import { formatAnswerSpec, formatDate, imageSources, scoreText, stripHtml } from '../../format';
 
 function ScoreCell({ question, onSave }: { question: QuestionTeacher; onSave: (value: number) => void }) {
   const [value, setValue] = useState<number | null>(question.score);
@@ -133,6 +137,13 @@ function PreviewQuestionDetails({ question }: { question: ParsedQuestion }) {
   );
 }
 
+function examWindowText(exam: { startAt: string | null; endAt: string | null }): string {
+  if (exam.startAt && exam.endAt) return `${formatDate(exam.startAt)} 至 ${formatDate(exam.endAt)}`;
+  if (exam.startAt) return `${formatDate(exam.startAt)} 开始`;
+  if (exam.endAt) return `${formatDate(exam.endAt)} 截止`;
+  return '未限定开放时间';
+}
+
 function answerCellText(question: QuestionTeacher): string {
   if (question.type === 'code') return `${question.testCases.length} 个测试点`;
   if (question.type === 'short') return '人工评分';
@@ -165,6 +176,7 @@ export function TeacherExam() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [classIds, setClassIds] = useState<number[]>([]);
   const [classes, setClasses] = useState<Array<{ id: number; name: string; activeCount: number }> | null>(null);
   const [publishError, setPublishError] = useState('');
@@ -272,9 +284,14 @@ export function TeacherExam() {
   }
 
   function removeExam() {
+    if (!exam) return;
+    const submissions = exam.submissionCount;
+    const active = exam.progress.inProgress;
     modal.confirm({
-      title: '删除考试',
-      content: '删除后不可恢复，确定删除这场考试吗？',
+      title: submissions ? '删除考试及全部答卷' : '删除考试',
+      content: submissions
+        ? `将同时删除 ${submissions} 份答卷、评分记录和 ${exam.questions.length} 道题，且不可恢复。${active ? `当前还有 ${active} 人正在作答。` : ''}`
+        : `删除后学生将无法看到这场考试，且不可恢复。${exam.paper ? '试卷库中已归档的试卷会保留。' : ''}`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -284,6 +301,26 @@ export function TeacherExam() {
           navigate(returnTo, { replace: true });
         } catch (err) {
           void message.error(err instanceof Error ? err.message : '删除考试失败');
+          throw err;
+        }
+      },
+    });
+  }
+
+  function withdrawExam() {
+    if (!exam) return;
+    modal.confirm({
+      title: '撤回考试',
+      content: `撤回后考试回到未发布状态，学生将无法看到。${exam.paper ? '试卷库中已归档的试卷会保留。' : ''}`,
+      okText: '确认撤回',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await post(`/api/teacher/exams/${examId}/withdraw`);
+          void message.success('考试已撤回，可以继续修改');
+          await load();
+        } catch (err) {
+          void message.error(err instanceof Error ? err.message : '撤回失败');
           throw err;
         }
       },
@@ -349,7 +386,29 @@ export function TeacherExam() {
   }
 
   if (exam.status !== 'draft') {
-    return <Page><TeacherPaperPreview exam={exam} onBack={() => navigate(returnTo)} /></Page>;
+    const canWithdraw = exam.status === 'published' && exam.submissionCount === 0;
+    return (
+      <Page className="teacher-paper-workspace">
+        <TeacherPaperPreview
+          exam={exam}
+          onBack={() => navigate(returnTo)}
+          actions={
+            <>
+              {exam.status === 'published' ? (
+                <Tooltip title={canWithdraw ? undefined : '已有学生开始作答，不能撤回'}>
+                  <span>
+                    <Button icon={<RollbackOutlined />} disabled={!canWithdraw} onClick={withdrawExam}>
+                      撤回考试
+                    </Button>
+                  </span>
+                </Tooltip>
+              ) : null}
+              <Button danger icon={<DeleteOutlined />} onClick={removeExam}>删除考试</Button>
+            </>
+          }
+        />
+      </Page>
+    );
   }
 
   const hasQuestions = exam.questions.length > 0;
@@ -482,10 +541,12 @@ export function TeacherExam() {
             <span>
               共 {exam.questionCount} 题 · 合计 {exam.totalScore} 分 · {exam.progress.submitted} 人交卷
             </span>
+            <span>{exam.durationMin} 分钟 · {examWindowText(exam)}</span>
           </Space>
         }
         extra={
           <>
+            <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>考试设置</Button>
             <Button disabled={!hasQuestions} onClick={() => setStudentPreview(true)}>学生视角预览</Button>
             <Button danger onClick={removeExam}>删除考试</Button>
             <Button type="primary" loading={busy} disabled={!hasQuestions} onClick={() => void openPublish()}>发布考试</Button>
@@ -699,6 +760,12 @@ export function TeacherExam() {
           </>
         ) : null}
       </Modal>
+      <ExamSettingsModal
+        exam={exam}
+        open={settingsOpen}
+        onCancel={() => setSettingsOpen(false)}
+        onSaved={(updated) => { setExam(updated); setSettingsOpen(false); }}
+      />
       {editingQuestion ? <QuestionEditor key={editingQuestion.id} question={editingQuestion} onCancel={() => setEditingQuestion(null)} onSaved={() => { setEditingQuestion(null); void message.success('题目已保存'); void load(); }} /> : null}
       {creatingQuestion ? <QuestionCreator examId={exam.id} onCancel={() => setCreatingQuestion(false)} onCreated={() => { setCreatingQuestion(false); void message.success('题目已添加'); void load(); }} /> : null}
       <Modal open={studentPreview} title="学生视角预览" width={1080} footer={null} onCancel={() => setStudentPreview(false)}
