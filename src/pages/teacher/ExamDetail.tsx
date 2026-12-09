@@ -21,9 +21,7 @@ import {
   ArrowLeftOutlined,
 
   DeleteOutlined,
-  BookOutlined,
   DownOutlined,
-  FolderOpenOutlined,
   RightOutlined,
 } from '@ant-design/icons';
 import { api, del, patch, post, put } from '../../api';
@@ -151,7 +149,6 @@ export function TeacherExam() {
   const [exam, setExam] = useState<ExamDetailTeacher | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [savingPaper, setSavingPaper] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [audience, setAudience] = useState<'classes' | 'school'>('classes');
   const [classIds, setClassIds] = useState<number[]>([]);
@@ -222,23 +219,6 @@ export function TeacherExam() {
       void message.error(err instanceof Error ? err.message : '录入失败');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function savePaper() {
-    if (!exam || savingPaper) return;
-    setSavingPaper(true);
-    try {
-      const result = await post<{ changed: boolean; version: number }>('/api/teacher/papers/from-exam', {
-        examId: exam.id,
-        title: exam.title,
-      });
-      void message.success(result.changed ? `已同步到试卷库 v${result.version}` : '试卷库已是最新内容');
-      await load();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '同步试卷库失败');
-    } finally {
-      setSavingPaper(false);
     }
   }
 
@@ -481,32 +461,6 @@ export function TeacherExam() {
         />
       </Card>
 
-      {exam.paper ? (
-        <Card className="mb-5" styles={{ body: { padding: '13px 18px' } }}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <BookOutlined className="text-[16px] text-[var(--ui-action-primary)]" />
-              <div className="min-w-0">
-                <span className="text-[12px] text-ui-tertiary">试卷资产：</span>
-                <span className="text-[13px] font-medium text-ui-primary [overflow-wrap:anywhere]">
-                  {exam.paper.title} · v{exam.paper.version}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate(`/teacher/papers?paper=${exam.paper!.id}`)}>
-                打开试卷库
-              </Button>
-              {hasQuestions ? (
-                <Button size="small" type="primary" ghost loading={savingPaper} onClick={() => void savePaper()}>
-                  同步当前内容
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        </Card>
-      ) : null}
-
       {locked ? (
         <Alert
           className="mb-5"
@@ -587,7 +541,7 @@ export function TeacherExam() {
               <Space size={8} wrap>
                 {importResult.sections.length ? <Pill tone="purple">{importResult.sections.length} 道大题</Pill> : null}
                 <Pill tone="blue">{importResult.counts.total} 题</Pill>
-                <Pill tone="green">{importResult.counts.totalScore} 分</Pill>
+                <Pill tone="green">总分 {importResult.counts.totalScore} 分</Pill>
                 {importResult.counts.errors > 0 ? <Pill tone="red">{importResult.counts.errors} 个错误</Pill> : null}
                 {importResult.counts.warnings > 0 ? <Pill tone="amber">{importResult.counts.warnings} 个警告</Pill> : null}
               </Space>

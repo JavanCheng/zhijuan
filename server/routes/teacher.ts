@@ -283,8 +283,6 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
           );
         });
       });
-      // 每次确认录入都把试卷沉淀为可长期维护的资产；已有来源资产时追加版本。
-      capturePaperFromExam(user.id, exam.id, { note: '从 Word 录入' });
     });
 
     return examDetail(get<ExamRow>('SELECT * FROM exams WHERE id = ?', exam.id)!);
@@ -457,6 +455,8 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       if (!stats.questionCount) throw new HttpError(400, '试卷还没有题目，请先录入 Word');
       const audience = snapshotAudience(exam.id, body.data.audience);
       run("UPDATE exams SET status = 'published' WHERE id = ?", exam.id);
+      // 未发布前的解析、修改都不沉淀；正式发布时才把这场试卷同步到试卷库。
+      capturePaperFromExam(user.id, exam.id, { note: '从考试发布' });
       audit(user.id, 'exam', exam.id, 'publish', null, { audience });
       return { ok: true, totalScore: stats.totalScore, audience };
     });

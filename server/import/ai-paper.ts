@@ -456,7 +456,6 @@ export function parseAiPaperResponse(raw: string): ImportResult {
   const warnings = questions.reduce((total, question) => total + question.issues.filter((issue) => issue.level === 'warn').length, 0);
   const totalScore = round2(questions.reduce((total, question) => total + question.score, 0));
   const notes: string[] = [];
-  if (totalScore !== 100) notes.push(`全卷合计 ${totalScore} 分（不是 100 分，如为预期可忽略）`);
   if (!questions.length) throw new AiPaperFormatError('模型没有返回可识别的题目');
 
   const title = asText(envelope.data.title) || null;

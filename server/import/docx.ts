@@ -452,7 +452,6 @@ export function parseLegacyBlocks(blocks: Block[], warningCount = 0): ImportResu
   const totalScore = results.reduce((s, q) => s + q.score, 0);
 
   if (!results.length) notes.push('未识别到任何题目，请检查是否使用了 [题型] 标记');
-  if (results.length && totalScore !== 100) notes.push(`全卷合计 ${totalScore} 分（不是 100 分，如为预期可忽略）`);
 
   return {
     title,

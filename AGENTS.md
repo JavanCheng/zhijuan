@@ -74,16 +74,17 @@ runtime/                内置 Python（gitignored，可选）
 2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。
 3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
-5. **审计留痕**：改分、确认自动分、考试发布 / 结束 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。新增敏感写操作时补 `audit()`。
-6. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
-7. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，种子逻辑必须幂等。不要写会删除真实数据的迁移；旧演示数据清理只在 `db.ts` 的严格条件下执行。
-8. **图片外置**：HTML 中的 `data:image/...` 在录入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
-9. **录入先预览**：Word 解析阶段不写库；确认录入才替换题目，且要求未发布、无提交。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
-10. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
-11. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测只在 `server/grading/worker.ts`；「待复核」只在 `exam-lifecycle.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。
-12. **学生代码不可信**：执行器当前继承服务环境变量、与服务同用户、无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
-13. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后才允许走 `PUT /questions`；不要在路由里直接把模型输出写库。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
-14. **术语统一**：教师端题目 / 试卷相关文案统一用「录入」（如「录入题目」「AI 智能录入」「确认录入」），不要用「导入」；班级学生名册仍称「导入名单」。
+5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。
+6. **审计留痕**：改分、确认自动分、考试发布 / 结束 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。新增敏感写操作时补 `audit()`。
+7. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
+8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，种子逻辑必须幂等。不要写会删除真实数据的迁移；旧演示数据清理只在 `db.ts` 的严格条件下执行。
+9. **图片外置**：HTML 中的 `data:image/...` 在录入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
+10. **录入先预览**：Word 解析阶段不写库；确认录入才替换题目，且要求未发布、无提交。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
+11. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
+12. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测只在 `server/grading/worker.ts`；「待复核」只在 `exam-lifecycle.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。
+13. **学生代码不可信**：执行器当前继承服务环境变量、与服务同用户、无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
+14. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后才允许走 `PUT /questions`；不要在路由里直接把模型输出写库。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
+15. **术语统一**：教师端题目 / 试卷相关文案统一用「录入」（如「录入题目」「AI 智能录入」「确认录入」），不要用「导入」；班级学生名册仍称「导入名单」。
 
 ## 6. 编码约定
 

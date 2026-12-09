@@ -794,7 +794,6 @@ export async function parseRealPaper(
     const declared = result.sections.reduce((s, sec) => s + (sec.score ?? 0), 0);
     notes.push(`识别到 ${result.sections.length} 道大题，标注合计 ${declared} 分`);
   }
-  if (questions.length && totalScore !== 100) notes.push(`全卷合计 ${totalScore} 分（不是 100 分，如为预期可忽略）`);
   if (answerEntries.length && matched === 0) notes.push('参考答案与试卷题号完全对不上，请检查两份文件是否属于同一套卷');
 
   return {
