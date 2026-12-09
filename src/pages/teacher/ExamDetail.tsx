@@ -22,10 +22,12 @@ import {
 
   DeleteOutlined,
   BookOutlined,
+  DownOutlined,
   FolderOpenOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
 import { api, del, patch, post, put } from '../../api';
-import type { ExamDetailTeacher, ImportResult, QuestionTeacher } from '../../../shared/types';
+import type { ExamDetailTeacher, ImportResult, ParsedQuestion, QuestionTeacher } from '../../../shared/types';
 import type { AiConfigPublic } from '../../../shared/ai';
 import { EmptyState, ExamStatusTag, IconButton, Page, PageHeader, Pill, SectionMaterial, SectionTag, TypeTag } from '../../ui';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
@@ -52,6 +54,88 @@ function ScoreCell({ question, onSave }: { question: QuestionTeacher; onSave: (v
         if (value != null && value !== question.score) onSave(value);
       }}
     />
+  );
+}
+
+function previewAnswerSummary(question: ParsedQuestion): string {
+  if (question.type === 'code') {
+    return `代码题 · ${question.testCases.length} 个测试点`;
+  }
+  const answer = formatAnswerSpec(question.type, question.answer, question.options).replace(/\n/g, ' · ');
+  const compact = answer.length > 90 ? `${answer.slice(0, 90)}…` : answer;
+  return `${question.options.length ? `${question.options.length} 个选项 · ` : ''}答案：${compact}`;
+}
+
+function PreviewQuestionDetails({ question }: { question: ParsedQuestion }) {
+  const correctKeys = question.answer.kind === 'choice' ? new Set(question.answer.keys) : null;
+  return (
+    <div className="question-preview-details">
+      {question.options.length ? (
+        <div>
+          <div className="question-preview-label">选项</div>
+          <div className="question-preview-options">
+            {question.options.map((option) => {
+              const correct = correctKeys?.has(option.key) ?? false;
+              return (
+                <div key={option.key} className={`question-preview-option${correct ? ' is-correct' : ''}`}>
+                  <span className="question-preview-option-key">{option.key}</span>
+                  <span className="question-preview-option-text">{option.text}</span>
+                  {correct ? <span className="question-preview-option-mark">正确答案</span> : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {question.type === 'code' && question.codeSpec ? (
+        <div>
+          <div className="question-preview-label">代码题</div>
+          <div className="question-preview-answer">
+            语言：{question.codeSpec.languages.join(', ') || 'python'}
+          </div>
+          {question.codeSpec.starterCode ? (
+            <pre className="question-preview-code">{question.codeSpec.starterCode}</pre>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div>
+        <div className="question-preview-label">答案</div>
+        <div className="question-preview-answer">{formatAnswerSpec(question.type, question.answer, question.options)}</div>
+      </div>
+
+      {question.explanationHtml ? (
+        <div>
+          <div className="question-preview-label">解析</div>
+          <div
+            className="prose-question question-preview-explanation"
+            dangerouslySetInnerHTML={{ __html: question.explanationHtml }}
+          />
+        </div>
+      ) : null}
+
+      {question.type === 'code' && question.testCases.length ? (
+        <div>
+          <div className="question-preview-label">测试点</div>
+          <div className="grid gap-2">
+            {question.testCases.map((testCase, index) => (
+              <div key={index} className="question-preview-test">
+                <div className="question-preview-test-head">
+                  测试点 {index + 1} · {testCase.score} 分 · {testCase.visible ? '公开' : '隐藏'}
+                </div>
+                <div className="question-preview-test-body">
+                  <span>输入</span>
+                  <pre>{testCase.stdin || '（空）'}</pre>
+                  <span>输出</span>
+                  <pre>{testCase.expectedStdout}</pre>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -83,6 +167,7 @@ export function TeacherExam() {
   const [importOpen, setImportOpen] = useState(false);
   const [importExpanded, setImportExpanded] = useState(false);
   const [importReset, setImportReset] = useState(0);
+  const [expandedPreview, setExpandedPreview] = useState<Set<number>>(() => new Set());
   const [aiConfig, setAiConfig] = useState<AiConfigPublic | null>(null);
   const [aiConfigLoaded, setAiConfigLoaded] = useState(false);
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
@@ -253,6 +338,21 @@ export function TeacherExam() {
   const reviewQuestions = previewQuestions.filter((question) => question.needsManual).length;
   const missingAnswers = previewQuestions.filter((question) => !question.needsManual && question.type !== 'code' && question.answer.kind === 'none').length;
   const problemQuestions = previewQuestions.filter((question) => question.issues.length > 0);
+  const allPreviewExpanded = previewQuestions.length > 0 && previewQuestions.every((question) => expandedPreview.has(question.seq));
+
+  function togglePreviewQuestion(seq: number) {
+    setExpandedPreview((current) => {
+      const next = new Set(current);
+      if (next.has(seq)) next.delete(seq);
+      else next.add(seq);
+      return next;
+    });
+  }
+
+  function toggleAllPreview() {
+    setExpandedPreview(allPreviewExpanded ? new Set() : new Set(previewQuestions.map((question) => question.seq)));
+  }
+
   // 每个大题的第一题（用于预览里只展示一次材料）
   const sectionFirstSeq = new Map<number, number>();
   for (const q of importResult?.questions ?? []) {
@@ -434,7 +534,7 @@ export function TeacherExam() {
                 aiConfig={aiConfig}
                 aiConfigLoaded={aiConfigLoaded}
                 resetKey={importReset}
-                onPreview={(result) => { setImportResult(result); setImportOpen(true); }}
+                onPreview={(result) => { setImportResult(result); setImportOpen(true); setExpandedPreview(new Set()); }}
                 onManual={() => setCreatingQuestion(true)}
                 onAiSettings={() => navigate('/teacher/ai')}
               />
@@ -483,13 +583,18 @@ export function TeacherExam() {
       >
         {importResult ? (
           <>
-            <Space size={8} wrap className="mb-3">
-              {importResult.sections.length ? <Pill tone="purple">{importResult.sections.length} 道大题</Pill> : null}
-              <Pill tone="blue">{importResult.counts.total} 题</Pill>
-              <Pill tone="green">{importResult.counts.totalScore} 分</Pill>
-              {importResult.counts.errors > 0 ? <Pill tone="red">{importResult.counts.errors} 个错误</Pill> : null}
-              {importResult.counts.warnings > 0 ? <Pill tone="amber">{importResult.counts.warnings} 个警告</Pill> : null}
-            </Space>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <Space size={8} wrap>
+                {importResult.sections.length ? <Pill tone="purple">{importResult.sections.length} 道大题</Pill> : null}
+                <Pill tone="blue">{importResult.counts.total} 题</Pill>
+                <Pill tone="green">{importResult.counts.totalScore} 分</Pill>
+                {importResult.counts.errors > 0 ? <Pill tone="red">{importResult.counts.errors} 个错误</Pill> : null}
+                {importResult.counts.warnings > 0 ? <Pill tone="amber">{importResult.counts.warnings} 个警告</Pill> : null}
+              </Space>
+              <Button size="small" type="link" className="!px-0" onClick={toggleAllPreview}>
+                {allPreviewExpanded ? '收起全部' : '展开全部'}
+              </Button>
+            </div>
 
             {reviewQuestions > 0 || missingAnswers > 0 ? (
               <Space size={8} wrap className="mb-3">
@@ -502,6 +607,11 @@ export function TeacherExam() {
               <div className="mb-3 flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-ui-secondary">定位问题题目：</span>
                 {problemQuestions.map((q) => <Button key={q.seq} size="small" type="link" onClick={() => {
+                  setExpandedPreview((current) => {
+                    const next = new Set(current);
+                    next.add(q.seq);
+                    return next;
+                  });
                   const target = document.getElementById(`import-preview-q-${q.seq}`);
                   target?.scrollIntoView({ block: 'nearest' });
                   target?.focus({ preventScroll: true });
@@ -518,34 +628,58 @@ export function TeacherExam() {
                 const section = q.sectionIndex != null ? importResult.sections[q.sectionIndex] : undefined;
                 const showSection = Boolean(section) && sectionFirstSeq.get(q.sectionIndex!) === q.seq;
                 return (
-                  <div key={q.seq} id={`import-preview-q-${q.seq}`} tabIndex={-1}>
+                  <div key={q.seq}>
                     {showSection && section ? <SectionMaterial section={section} defaultOpen={/<img\b/i.test(section.html)} /> : null}
                     <div
-                      className={`mb-3 rounded-xl border p-3.5 ${hardError ? 'border-[var(--ui-status-danger-accent)] bg-[var(--ui-status-danger-bg)]' : 'border-ui-line'}`}
+                      id={`import-preview-q-${q.seq}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={expandedPreview.has(q.seq)}
+                      onClick={(event) => {
+                        const selection = window.getSelection();
+                        if (selection?.toString() && selection.anchorNode && event.currentTarget.contains(selection.anchorNode)) return;
+                        togglePreviewQuestion(q.seq);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          togglePreviewQuestion(q.seq);
+                        }
+                      }}
+                      className={`question-preview-card mb-3 rounded-xl border p-3.5 ${hardError ? 'is-error border-[var(--ui-status-danger-accent)] bg-[var(--ui-status-danger-bg)]' : 'border-ui-line'}${expandedPreview.has(q.seq) ? ' is-expanded' : ''}`}
                     >
-                      <Space size={8} wrap className="mb-2">
-                        <Pill>第 {q.seq} 题</Pill>
-                        {section ? <Pill>{section.title}</Pill> : null}
-                        <TypeTag type={q.type} />
-                        <Pill>{q.score} 分</Pill>
-                        {q.needsManual ? <Pill tone="amber">需人工评分</Pill> : null}
-                        {q.type === 'code' ? <Pill>{q.testCases.length} 个测试点</Pill> : null}
-                      </Space>
-                      <div className="prose-question paper-import-stem" dangerouslySetInnerHTML={{ __html: q.stemHtml }} />
-                      <div className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] text-ui-secondary">
-                        {q.type === 'code'
-                          ? `语言：${q.codeSpec?.languages.join(', ') ?? 'python'}`
-                          : `答案：${formatAnswerSpec(q.type, q.answer, q.options).slice(0, 160)}`}
+                      <div className="flex items-start gap-2.5">
+                        <span className="question-preview-caret" aria-hidden>
+                          {expandedPreview.has(q.seq) ? <DownOutlined /> : <RightOutlined />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <Space size={8} wrap className="mb-2">
+                            <Pill>第 {q.seq} 题</Pill>
+                            {section ? <Pill>{section.title}</Pill> : null}
+                            <TypeTag type={q.type} />
+                            <Pill>{q.score} 分</Pill>
+                            {q.needsManual ? <Pill tone="amber">需人工评分</Pill> : null}
+                            {q.type === 'code' ? <Pill>{q.testCases.length} 个测试点</Pill> : null}
+                          </Space>
+                          <div className="prose-question paper-import-stem" dangerouslySetInnerHTML={{ __html: q.stemHtml }} />
+                          <div className="question-preview-summary">
+                            <span>{previewAnswerSummary(q)}</span>
+                            <span className="question-preview-hint">
+                              {expandedPreview.has(q.seq) ? '点击收起' : '点击展开选项、答案与解析'}
+                            </span>
+                          </div>
+                          {expandedPreview.has(q.seq) ? <PreviewQuestionDetails question={q} /> : null}
+                          {q.issues.length ? (
+                            <Space direction="vertical" size={4} className="mt-2">
+                              {q.issues.map((issue, idx) => (
+                                <Pill key={idx} tone={issue.level === 'error' ? 'red' : 'amber'}>
+                                  {issue.level === 'error' ? '错误' : '提示'}：{issue.message}
+                                </Pill>
+                              ))}
+                            </Space>
+                          ) : null}
+                        </div>
                       </div>
-                      {q.issues.length ? (
-                        <Space direction="vertical" size={4} className="mt-2">
-                          {q.issues.map((issue, idx) => (
-                            <Pill key={idx} tone={issue.level === 'error' ? 'red' : 'amber'}>
-                              {issue.level === 'error' ? '错误' : '提示'}：{issue.message}
-                            </Pill>
-                          ))}
-                        </Space>
-                      ) : null}
                     </div>
                   </div>
                 );
