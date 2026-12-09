@@ -457,7 +457,7 @@ export function TeacherExam() {
       />
 
 
-      <div className="grid gap-8">
+      <div className="exam-detail-stack">
         <Card styles={{ body: { padding: '20px 24px' } }}>
           <Steps
             size="small"
@@ -479,7 +479,7 @@ export function TeacherExam() {
           />
         ) : (
           <Card
-            className="question-entry-card"
+            className={`question-entry-card${showImport ? '' : ' is-collapsed'}`}
             title={hasQuestions ? '题目录入' : '开始录入题目'}
             extra={hasQuestions ? (
               <Button size="small" onClick={() => setImportExpanded((value) => !value)}>

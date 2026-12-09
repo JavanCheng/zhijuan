@@ -311,3 +311,25 @@
 .question-answer-cell { color: var(--ui-content-secondary); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .question-list-card .paper-stem-summary { font-size: 13px; line-height: 1.65; }
 .question-list-card .paper-stem-cell { gap: 8px; }
+
+/* 试卷详情：三个板块拼成一组，外侧圆角、连接处直角 */
+.exam-detail-stack { display: grid; }
+
+.exam-detail-stack > :is(.ant-card, .ant-alert) { border-radius: 0; }
+
+.exam-detail-stack > :first-child {
+  border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
+}
+
+.exam-detail-stack > :last-child {
+  border-radius: 0 0 var(--ui-radius-card) var(--ui-radius-card);
+  overflow: hidden;
+}
+
+.exam-detail-stack > :only-child { border-radius: var(--ui-radius-card); }
+
+.exam-detail-stack > :is(.ant-card, .ant-alert) + :is(.ant-card, .ant-alert) {
+  border-top: 0;
+}
+
+.question-entry-card.is-collapsed .ant-card-head { border-bottom: 0; }
