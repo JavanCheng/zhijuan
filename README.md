@@ -109,7 +109,7 @@
 | 成绩发布 | 结束考试且全部答卷完成评分 / 复核后，才能发布；发布后学生可见每题得分、参考答案、解析；支持撤回 |
 | 学情看板 | ECharts 图表：成绩分布、班级对比、学生对比、逐题得分率、题型雷达、历次趋势；支持多班级 / 多学生筛选与 CSV 导出 |
 | 学生画像 | 单名学生历次成绩走势、班级排名、最近一次逐题得分与班级平均对比 |
-| AI 设置 | 教师配置自己的模型服务（接口地址、模型、API Key），Key 加密保存，支持连接测试；接口已预留，当前版本尚未有 AI 功能消费这份配置 |
+| AI 设置 | 教师配置自己的模型服务（协议类型、接口地址、模型、API Key），Key 加密保存，支持连接测试；AI 导入试卷已使用这份配置 |
 
 ### 学生端
 
@@ -365,15 +365,21 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 ## 5. AI 设置
 
-教师端左侧 **AI 设置** 用于配置教师自己的模型服务，当前按「任意兼容 OpenAI Chat Completions 的服务」处理。
+教师端左侧 **AI 设置** 用于配置教师自己的模型服务，目前支持三种协议：
 
-1. 填写 API 地址：填到 `/v1` 这一层即可，系统会自动补全 `/chat/completions`；直接填以 `/chat/completions` 结尾的完整地址也可以。地址必须是 http/https，不能带账号密码、查询参数或锚点。
-2. 填写模型名称和 API Key，先点 **测试连接** 确认可用，再点 **保存配置**。测试连接会发送一条最小对话请求，超时 20 秒。
-3. 保存时 API Key 留空表示沿用旧 Key；保存后页面和接口只返回末四位提示。
+| 协议类型 | 适用接口 |
+| --- | --- |
+| **OpenAI 兼容** | `/chat/completions`，适用于 OpenAI、DeepSeek、通义千问、Kimi、GLM、Ollama、vLLM 等 |
+| **Anthropic Messages** | `/v1/messages`，适用于 Claude |
+| **Google Gemini** | `generateContent`，适用于 Gemini |
+
+1. 选择协议类型。
+2. 填写 API 地址：OpenAI 兼容填到 `/v1` 即可；Anthropic 填域名或 `/v1`；Gemini 填域名或 `/v1beta`。系统会自动补全请求路径。
+3. 填写模型名称和 API Key，先点 **测试连接** 确认可用，再点 **保存配置**。测试连接会发送一条最小对话请求，超时 20 秒。
+4. 保存时 API Key 留空表示沿用旧 Key；保存后页面和接口只返回末四位提示。
 
 - 每位教师独立配置，互不影响；管理员没有读取 Key 的接口。
 - API Key 使用 AES-256-GCM 加密存放在本机数据库，密钥由 `data/.secret` 派生。
-- 支持任意兼容 OpenAI Chat Completions 的服务，例如学校自建网关、Ollama（`http://127.0.0.1:11434/v1`）、vLLM 等。
 - 「测试连接」不会写入学生数据；表单未保存时也可以先测试。
 - **AI 导入试卷已经使用这份配置**；后续 AI 功能（如简答辅助评分）也通过 `callTeacherModel(teacherId, messages, options)` 调用，不要各自拼 HTTP。
 
@@ -510,7 +516,7 @@ zhijuan/
 | `pnpm typecheck` | TypeScript 全量类型检查（前端 + 后端 + shared） |
 | `pnpm template` | 重新生成 Word 模板（需 python-docx） |
 | `pnpm import:test` | 只测 Word 解析（打印每题解析结果） |
-| `pnpm ai:check` | AI 配置自检：加密落库、连接测试、错误 Key、按教师隔离（内置 mock，不访问外网） |
+| `pnpm ai:check` | AI 配置自检：三种协议的地址拼装与连接测试、加密落库、错误 Key、按教师隔离（内置 mock，不访问外网） |
 | `pnpm ai:import-check` | AI 导入自检：临时库 + mock 模型，覆盖文本 / docx、预览不写库、确认入库与坏输出（不访问外网） |
 | `pnpm exec tsx scripts/admin-api-check.ts` | 管理员接口自检（临时库） |
 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 考试生命周期接口自检：发布范围、收卷 / 丢弃、发布门槛（临时库） |

@@ -30,23 +30,51 @@ const mock = http.createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => { body += chunk; });
   req.on('end', () => {
-    if (req.method !== 'POST' || !req.url.endsWith('/chat/completions')) {
-      res.writeHead(404, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: { message: 'not found' } }));
-      return;
-    }
-    if (req.headers.authorization !== 'Bearer sk-test-secret') {
-      res.writeHead(401, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: { message: 'invalid api key' } }));
-      return;
-    }
+    const fail = (status, message) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message } }));
+    };
+    if (req.method !== 'POST') return fail(404, 'not found');
     let payload = {};
     try { payload = JSON.parse(body); } catch { /* ignore */ }
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({
-      model: payload.model ?? 'mock-model',
-      choices: [{ index: 0, message: { role: 'assistant', content: '连接成功' } }],
-    }));
+
+    if (req.url.endsWith('/chat/completions')) {
+      if (req.headers.authorization !== 'Bearer sk-test-secret') return fail(401, 'invalid api key');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        model: payload.model ?? 'mock-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: '连接成功' } }],
+        usage: { total_tokens: 12 },
+      }));
+      return;
+    }
+
+    if (req.url === '/v1/messages') {
+      if (req.headers['x-api-key'] !== 'sk-ant-secret') return fail(401, 'invalid x-api-key');
+      if (!(payload.max_tokens > 0) || !Array.isArray(payload.messages)) return fail(400, 'bad anthropic request');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'msg_mock',
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: '连接成功' }],
+        usage: { input_tokens: 8, output_tokens: 4 },
+      }));
+      return;
+    }
+
+    if (req.url.startsWith('/v1beta/models/') && req.url.endsWith(':generateContent')) {
+      if (req.headers['x-goog-api-key'] !== 'sk-gem-secret') return fail(401, 'invalid api key');
+      if (!Array.isArray(payload.contents)) return fail(400, 'bad gemini request');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: '连接成功' }] } }],
+        usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 4, totalTokenCount: 12 },
+      }));
+      return;
+    }
+
+    return fail(404, 'not found');
   });
 });
 await new Promise((resolve) => mock.listen(MOCK_PORT, '127.0.0.1', resolve));
@@ -98,6 +126,7 @@ try {
   check('初始没有配置', res.status === 200 && res.json.config === null);
 
   res = await api('PUT', '/teacher/ai/config', {
+    protocol: 'openai',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1/`,
     model: 'mock-model',
     apiKey: 'sk-test-secret',
@@ -112,6 +141,7 @@ try {
   check('Key 加密落库', !!row && row.api_key_cipher.startsWith('v1.') && row.api_key_cipher !== 'sk-test-secret' && row.api_key_hint === '••••cret');
 
   res = await api('POST', '/teacher/ai/test', {
+    protocol: 'openai',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     model: 'mock-model',
     apiKey: 'sk-test-secret',
@@ -122,6 +152,27 @@ try {
   check('测试状态已记录', res.json.config?.lastTestOk === true && Boolean(res.json.config?.lastTestAt));
 
   res = await api('PUT', '/teacher/ai/config', {
+    protocol: 'anthropic',
+    baseUrl: `http://127.0.0.1:${MOCK_PORT}`,
+    model: 'claude-test',
+    apiKey: 'sk-ant-secret',
+  });
+  check('Anthropic 地址补全', res.json.config?.requestUrl === `http://127.0.0.1:${MOCK_PORT}/v1/messages`, res.json.config?.requestUrl);
+  res = await api('POST', '/teacher/ai/test', {});
+  check('Anthropic 连接成功', res.json.result?.ok === true && res.json.result?.reply === '连接成功', res.json.result?.message);
+
+  res = await api('PUT', '/teacher/ai/config', {
+    protocol: 'gemini',
+    baseUrl: `http://127.0.0.1:${MOCK_PORT}`,
+    model: 'gemini-test',
+    apiKey: 'sk-gem-secret',
+  });
+  check('Gemini 地址补全', res.json.config?.requestUrl === `http://127.0.0.1:${MOCK_PORT}/v1beta/models/gemini-test:generateContent`, res.json.config?.requestUrl);
+  res = await api('POST', '/teacher/ai/test', {});
+  check('Gemini 连接成功', res.json.result?.ok === true && res.json.result?.reply === '连接成功', res.json.result?.message);
+
+  res = await api('PUT', '/teacher/ai/config', {
+    protocol: 'openai',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     model: 'mock-model',
     apiKey: 'sk-wrong-secret',
@@ -131,7 +182,7 @@ try {
   res = await api('POST', '/teacher/ai/test', {});
   check('错误 Key 返回可读错误', res.json.result?.ok === false && res.json.result?.message.includes('401'), res.json.result?.message);
 
-  res = await api('PUT', '/teacher/ai/config', { baseUrl: 'not-a-url', model: 'x', apiKey: 'y' });
+  res = await api('PUT', '/teacher/ai/config', { protocol: 'openai', baseUrl: 'not-a-url', model: 'x', apiKey: 'y' });
   check('非法地址被拒绝', res.status === 400);
 
   // 第二位教师：自己的配置为空

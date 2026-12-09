@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS teaching_resources (
 CREATE TABLE IF NOT EXISTS teacher_ai_configs (
   teacher_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   provider TEXT NOT NULL DEFAULT 'custom',
+  protocol TEXT NOT NULL DEFAULT 'openai',
   base_url TEXT NOT NULL,
   model TEXT NOT NULL,
   api_key_cipher TEXT NOT NULL,
@@ -223,6 +224,8 @@ ensureColumn('questions', 'needs_manual', 'needs_manual INTEGER NOT NULL DEFAULT
 ensureColumn('users', 'phone', 'phone TEXT');
 // NULL deliberately means unknown; historical hashes are not classified or replaced.
 ensureColumn('users', 'teacher_password_state', "teacher_password_state TEXT CHECK (teacher_password_state IN ('default', 'custom'))");
+// AI 配置新增协议类型；旧配置默认按 OpenAI 兼容协议处理
+ensureColumn('teacher_ai_configs', 'protocol', "protocol TEXT NOT NULL DEFAULT 'openai'");
 
 
 export function all<T = Record<string, unknown>>(sql: string, ...params: Param[]): T[] {

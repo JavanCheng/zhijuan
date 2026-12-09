@@ -13,22 +13,27 @@ import {
   testAiConfig,
   type AiResolvedConfig,
 } from '../ai.ts';
+import { AI_PROTOCOL_IDS } from '../../shared/ai.ts';
+
+const protocolSchema = z.enum(AI_PROTOCOL_IDS);
 
 const saveSchema = z.object({
+  protocol: protocolSchema,
   baseUrl: z.string().trim().min(1).max(500),
   model: z.string().trim().min(1).max(120),
   apiKey: z.string().trim().max(500).optional(),
 });
 
 const testSchema = z.object({
+  protocol: protocolSchema.optional(),
   baseUrl: z.string().trim().max(500).optional(),
   model: z.string().trim().max(120).optional(),
   apiKey: z.string().trim().max(500).optional(),
 });
 
-function safeAuditShape(config: { baseUrl: string; model: string } | null) {
+function safeAuditShape(config: { protocol: string; baseUrl: string; model: string } | null) {
   if (!config) return null;
-  return { baseUrl: config.baseUrl, model: config.model };
+  return { protocol: config.protocol, baseUrl: config.baseUrl, model: config.model };
 }
 
 export async function aiRoutes(app: FastifyInstance): Promise<void> {
@@ -50,6 +55,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       throw error;
     }
     audit(user.id, 'ai_config', user.id, 'update_ai_config', safeAuditShape(before), {
+      protocol: config.protocol,
       baseUrl: config.baseUrl,
       model: config.model,
       keyHint: config.apiKeyHint,
@@ -69,11 +75,12 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       throw error;
     }
     const draft = body.data;
-    const hasDraft = Boolean(draft.baseUrl || draft.model || draft.apiKey);
+    const hasDraft = Boolean(draft.protocol || draft.baseUrl || draft.model || draft.apiKey);
     if (!hasDraft && !stored) throw new HttpError(400, '请先填写并保存 AI 配置');
     let config: AiResolvedConfig;
     try {
       config = buildAiConfig({
+        protocol: draft.protocol ?? stored?.protocol ?? 'openai',
         baseUrl: draft.baseUrl ?? stored?.baseUrl ?? '',
         model: draft.model ?? stored?.model ?? '',
         apiKey: draft.apiKey || stored?.apiKey || '',
@@ -93,6 +100,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     if (before) {
       removeAiConfig(user.id);
       audit(user.id, 'ai_config', user.id, 'delete_ai_config', {
+        protocol: before.protocol,
         baseUrl: before.baseUrl,
         model: before.model,
       }, null);

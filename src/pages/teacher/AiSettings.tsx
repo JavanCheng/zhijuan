@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Input,
+  Select,
   Skeleton,
   Space,
 } from 'antd';
@@ -18,7 +19,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { api, del, post, put } from '../../api';
-import type { AiConfigPublic, AiTestResult } from '../../../shared/ai';
+import { AI_PROTOCOLS, aiProtocolMeta, type AiConfigPublic, type AiProtocol, type AiTestResult } from '../../../shared/ai';
 import { formatDate } from '../../format';
 import { Page, PageHeader, Pill } from '../../ui';
 
@@ -42,6 +43,7 @@ export function TeacherAiSettings() {
   const [config, setConfig] = useState<AiConfigPublic | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [protocol, setProtocol] = useState<AiProtocol>('openai');
   const [baseUrl, setBaseUrl] = useState('');
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -58,6 +60,7 @@ export function TeacherAiSettings() {
         if (!active) return;
         setConfig(result.config);
         if (result.config) {
+          setProtocol(result.config.protocol);
           setBaseUrl(result.config.baseUrl);
           setModel(result.config.model);
         }
@@ -71,6 +74,8 @@ export function TeacherAiSettings() {
     return () => { active = false; };
   }, []);
 
+  const protocolMeta = aiProtocolMeta(protocol);
+
   async function save() {
     if (saving || testing) return;
     const invalid = validateForm(baseUrl, model, apiKey, Boolean(config?.hasApiKey));
@@ -79,6 +84,7 @@ export function TeacherAiSettings() {
     setError('');
     try {
       const result = await put<{ config: AiConfigPublic }>('/api/teacher/ai/config', {
+        protocol,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -103,6 +109,7 @@ export function TeacherAiSettings() {
     setTestResult(null);
     try {
       const result = await post<{ result: AiTestResult; config: AiConfigPublic | null }>('/api/teacher/ai/test', {
+        protocol,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -130,6 +137,7 @@ export function TeacherAiSettings() {
           setApiKey('');
           setTestResult(null);
           setError('');
+          setProtocol('openai');
           setBaseUrl('');
           setModel('');
           void message.success('AI 配置已清除');
@@ -167,16 +175,32 @@ export function TeacherAiSettings() {
           {loading ? <Skeleton active paragraph={{ rows: 7 }} /> : (
             <div className="grid gap-4">
               <label className="grid gap-1.5">
+                <span className="text-[12.5px] font-medium text-ui-primary">协议类型</span>
+                <Select
+                  value={protocol}
+                  onChange={(value) => { setProtocol(value); setTestResult(null); }}
+                  options={AI_PROTOCOLS.map((item) => ({ value: item.id, label: item.label }))}
+                />
+                <span className="text-[11.5px] leading-5 text-ui-tertiary">{protocolMeta.hint}</span>
+              </label>
+
+              <label className="grid gap-1.5">
                 <span className="text-[12.5px] font-medium text-ui-primary">API 地址</span>
                 <Input
                   value={baseUrl}
                   onChange={(event) => { setBaseUrl(event.target.value); setTestResult(null); }}
                   prefix={<LinkOutlined className="text-ui-tertiary" />}
-                  placeholder="https://api.example.com/v1"
+                  placeholder={protocolMeta.baseUrlPlaceholder}
                   spellCheck={false}
                   autoComplete="off"
                 />
-                <span className="text-[11.5px] leading-5 text-ui-tertiary">填到 /v1 即可，系统会自动补全请求路径。</span>
+                <span className="text-[11.5px] leading-5 text-ui-tertiary">
+                  {protocol === 'openai'
+                    ? '填到 /v1 即可，系统会自动补 /chat/completions。'
+                    : protocol === 'anthropic'
+                      ? '填到域名或 /v1 即可，系统会自动补 /v1/messages。'
+                      : '填到域名或 /v1beta 即可，系统会自动补 generateContent 路径。'}
+                </span>
               </label>
 
               <label className="grid gap-1.5">
@@ -241,6 +265,10 @@ export function TeacherAiSettings() {
           <Card title="当前状态" extra={config ? <Pill tone={lastTestOk === false ? 'red' : lastTestOk ? 'green' : 'gray'}>{lastTestOk === false ? '上次测试失败' : lastTestOk ? '连接正常' : '尚未测试'}</Pill> : null}>
             {loading ? <Skeleton active paragraph={{ rows: 4 }} /> : config ? (
               <div className="grid gap-3 text-[12.5px]">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-ui-secondary">协议</span>
+                  <span className="font-medium text-ui-primary">{aiProtocolMeta(config.protocol).label}</span>
+                </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-ui-secondary">模型</span>
                   <span className="max-w-[190px] truncate text-right font-medium text-ui-primary" title={config.model}>{config.model}</span>

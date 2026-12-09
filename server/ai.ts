@@ -4,8 +4,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { get, nowIso, run } from './db.ts';
 import { cookieSecret } from './auth.ts';
-import type { AiConfigPublic, AiTestResult } from '../shared/ai.ts';
-import { aiChatCompletionsUrl } from '../shared/ai.ts';
+import type { AiConfigPublic, AiProtocol, AiTestResult } from '../shared/ai.ts';
+import { AI_PROTOCOL_IDS, aiRequestUrl } from '../shared/ai.ts';
 
 export class AiConfigError extends Error {
   status = 400;
@@ -13,6 +13,7 @@ export class AiConfigError extends Error {
 
 interface AiConfigRow {
   teacher_id: number;
+  protocol: AiProtocol;
   base_url: string;
   model: string;
   api_key_cipher: string;
@@ -25,6 +26,7 @@ interface AiConfigRow {
 }
 
 export interface AiResolvedConfig {
+  protocol: AiProtocol;
   baseUrl: string;
   model: string;
   apiKey: string;
@@ -92,12 +94,13 @@ export function normalizeBaseUrl(raw: string): string {
 }
 
 export function buildAiConfig(input: AiResolvedConfig): AiResolvedConfig {
+  if (!AI_PROTOCOL_IDS.includes(input.protocol)) throw new AiConfigError('请选择协议类型');
   const baseUrl = normalizeBaseUrl(input.baseUrl);
   const model = input.model.trim();
   const apiKey = input.apiKey.trim();
   if (!model) throw new AiConfigError('请填写模型名称');
   if (!apiKey) throw new AiConfigError('请填写 API Key');
-  return { baseUrl, model, apiKey };
+  return { protocol: input.protocol, baseUrl, model, apiKey };
 }
 
 function loadRow(teacherId: number): AiConfigRow | null {
@@ -106,6 +109,7 @@ function loadRow(teacherId: number): AiConfigRow | null {
 
 function rowToResolved(row: AiConfigRow): AiResolvedConfig {
   return {
+    protocol: row.protocol,
     baseUrl: row.base_url,
     model: row.model,
     apiKey: decryptSecret(row.api_key_cipher),
@@ -121,9 +125,10 @@ export function getPublicAiConfig(teacherId: number): AiConfigPublic | null {
   const row = loadRow(teacherId);
   if (!row) return null;
   return {
+    protocol: row.protocol,
     baseUrl: row.base_url,
     model: row.model,
-    requestUrl: aiChatCompletionsUrl(row.base_url),
+    requestUrl: aiRequestUrl(row.protocol, row.base_url, row.model),
     hasApiKey: true,
     apiKeyHint: row.api_key_hint,
     updatedAt: row.updated_at,
@@ -135,11 +140,12 @@ export function getPublicAiConfig(teacherId: number): AiConfigPublic | null {
 
 export function saveAiConfig(
   teacherId: number,
-  input: { baseUrl: string; model: string; apiKey?: string },
+  input: { protocol: AiProtocol; baseUrl: string; model: string; apiKey?: string },
 ): AiConfigPublic {
   const existing = loadRow(teacherId);
   const apiKey = input.apiKey?.trim() || (existing ? decryptSecret(existing.api_key_cipher) : '');
   const config = buildAiConfig({
+    protocol: input.protocol,
     baseUrl: input.baseUrl,
     model: input.model,
     apiKey,
@@ -147,11 +153,12 @@ export function saveAiConfig(
   const ts = nowIso();
   run(
     `INSERT INTO teacher_ai_configs
-       (teacher_id, provider, base_url, model, api_key_cipher, api_key_hint, created_at, updated_at,
+       (teacher_id, provider, protocol, base_url, model, api_key_cipher, api_key_hint, created_at, updated_at,
         last_test_at, last_test_ok, last_test_message)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
      ON CONFLICT(teacher_id) DO UPDATE SET
        provider = 'custom',
+       protocol = excluded.protocol,
        base_url = excluded.base_url,
        model = excluded.model,
        api_key_cipher = excluded.api_key_cipher,
@@ -162,6 +169,7 @@ export function saveAiConfig(
        last_test_message = NULL`,
     teacherId,
     'custom',
+    config.protocol,
     config.baseUrl,
     config.model,
     encryptSecret(config.apiKey),
@@ -198,7 +206,7 @@ function responseError(status: number, body: string): string {
   return `模型服务返回 ${status}${compact ? `：${compact}` : ''}`;
 }
 
-function contentOf(json: unknown): string {
+function openAiText(json: unknown): string {
   const choices = (json as { choices?: Array<{ message?: { content?: unknown } }> })?.choices;
   const content = choices?.[0]?.message?.content;
   if (typeof content === 'string') return content;
@@ -210,6 +218,108 @@ function contentOf(json: unknown): string {
   return '';
 }
 
+function anthropicText(json: unknown): string {
+  const content = (json as { content?: unknown })?.content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) => (part && typeof part === 'object' && (part as { type?: unknown }).type === 'text' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+    .join('');
+}
+
+function geminiText(json: unknown): string {
+  const parts = (json as { candidates?: Array<{ content?: { parts?: unknown } }> })?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+    .join('');
+}
+
+function textOf(json: unknown, protocol: AiProtocol): string {
+  if (protocol === 'anthropic') return anthropicText(json);
+  if (protocol === 'gemini') return geminiText(json);
+  return openAiText(json);
+}
+
+function usageOf(json: unknown, protocol: AiProtocol): unknown {
+  if (protocol === 'anthropic') return (json as { usage?: unknown }).usage;
+  if (protocol === 'gemini') return (json as { usageMetadata?: unknown }).usageMetadata;
+  return (json as { usage?: unknown }).usage;
+}
+
+interface ProviderRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function buildProviderRequest(
+  config: AiResolvedConfig,
+  messages: AiChatMessage[],
+  options: AiChatOptions,
+): ProviderRequest {
+  const url = aiRequestUrl(config.protocol, config.baseUrl, config.model);
+  if (config.protocol === 'anthropic') {
+    const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n\n');
+    const contents = messages.filter((message) => message.role !== 'system');
+    if (!contents.length) throw new AiConfigError('至少需要一条用户消息');
+    return {
+      url,
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': config.apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: {
+        model: config.model,
+        max_tokens: options.maxTokens ?? 2048,
+        ...(system ? { system } : {}),
+        messages: contents.map((message) => ({ role: message.role, content: message.content })),
+        ...(options.temperature != null ? { temperature: options.temperature } : {}),
+      },
+    };
+  }
+
+  if (config.protocol === 'gemini') {
+    const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n\n');
+    const contents = messages.filter((message) => message.role !== 'system');
+    if (!contents.length) throw new AiConfigError('至少需要一条用户消息');
+    const generationConfig = {
+      ...(options.temperature != null ? { temperature: options.temperature } : {}),
+      ...(options.maxTokens != null ? { maxOutputTokens: options.maxTokens } : {}),
+    };
+    return {
+      url,
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': config.apiKey,
+      },
+      body: {
+        contents: contents.map((message) => ({
+          role: message.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: message.content }],
+        })),
+        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+        ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
+      },
+    };
+  }
+
+  return {
+    url,
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${config.apiKey}`,
+    },
+    body: {
+      model: config.model,
+      messages,
+      stream: false,
+      ...(options.temperature != null ? { temperature: options.temperature } : {}),
+      ...(options.maxTokens != null ? { max_tokens: options.maxTokens } : {}),
+    },
+  };
+}
+
 async function requestChat(
   config: AiResolvedConfig,
   messages: AiChatMessage[],
@@ -219,19 +329,11 @@ async function requestChat(
   const timeoutMs = options.timeoutMs ?? TEST_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(aiChatCompletionsUrl(config.baseUrl), {
+    const request = buildProviderRequest(config, messages, options);
+    const res = await fetch(request.url, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        stream: false,
-        ...(options.temperature != null ? { temperature: options.temperature } : {}),
-        ...(options.maxTokens != null ? { max_tokens: options.maxTokens } : {}),
-      }),
+      headers: request.headers,
+      body: JSON.stringify(request.body),
       signal: controller.signal,
     });
     const text = await res.text();
@@ -240,11 +342,14 @@ async function requestChat(
     try {
       json = JSON.parse(text);
     } catch {
-      throw new AiConfigError('模型服务返回的不是 JSON，请确认地址指向 OpenAI 兼容接口');
+      throw new AiConfigError('接口返回的不是 JSON，请确认协议类型和地址是否匹配');
     }
-    const content = contentOf(json).trim();
-    if (!content) throw new AiConfigError('模型服务返回了空内容，请检查模型名称是否可用');
-    return { text: content, usage: (json as { usage?: unknown }).usage };
+    const content = textOf(json, config.protocol).trim();
+    if (!content) {
+      const blocked = (json as { promptFeedback?: { blockReason?: unknown } }).promptFeedback?.blockReason;
+      throw new AiConfigError(typeof blocked === 'string' ? `模型服务拒绝了这个请求：${blocked}` : '模型服务返回了空内容，请检查模型名称是否可用');
+    }
+    return { text: content, usage: usageOf(json, config.protocol) };
   } catch (error) {
     if (error instanceof AiConfigError) throw error;
     if (error instanceof Error && error.name === 'AbortError') {
@@ -293,5 +398,5 @@ export async function callTeacherModel(
 
 export function sameAiConfig(a: AiResolvedConfig | null, b: AiResolvedConfig | null): boolean {
   if (!a || !b) return a === b;
-  return a.baseUrl === b.baseUrl && a.model === b.model && a.apiKey === b.apiKey;
+  return a.protocol === b.protocol && a.baseUrl === b.baseUrl && a.model === b.model && a.apiKey === b.apiKey;
 }

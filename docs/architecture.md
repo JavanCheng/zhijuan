@@ -211,8 +211,8 @@
 
 ```text
 教师 /teacher/ai
-  → GET    /teacher/ai/config      读取自己的地址、模型与 Key 末四位
-  → PUT    /teacher/ai/config      保存配置（API Key 可选，留空沿用旧 Key）
+  → GET    /teacher/ai/config      读取自己的协议、地址、模型与 Key 末四位
+  → PUT    /teacher/ai/config      保存配置（协议类型 + 地址 + 模型；API Key 可选，留空沿用旧 Key）
   → POST   /teacher/ai/test        测试连接；可提交未保存的表单值
   → DELETE /teacher/ai/config      清除配置
 
@@ -227,7 +227,8 @@
 - **按教师隔离**：`teacher_ai_configs.teacher_id` 是主键，每位教师只读写自己的配置；管理员没有读取 Key 的接口。
 - **Key 不明文落库**：API Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口和页面只返回末四位提示，保存/测试都不回显 Key。
 - **统一调用入口**：其他功能只依赖 `callTeacherModel`，不直接拼 HTTP 或读表；未配置时返回可展示的「请先在 AI 设置中配置」错误。
-- **自定义优先**：不预置服务商，教师直接填写地址和模型，统一走 OpenAI Chat Completions；支持 Ollama、vLLM、学校自建网关等。
+- **协议可选**：支持 OpenAI Chat Completions、Anthropic Messages、Google Gemini 三种协议；协议决定请求地址、鉴权头和响应解析方式。
+- **自定义地址**：不预置服务商，教师直接填写地址和模型；OpenAI 兼容协议同时覆盖 Ollama、vLLM、学校自建网关等。
 - **地址归一**：`baseUrl` 去掉末尾斜杠后，若已是 `/chat/completions` 直接使用，否则补 `/chat/completions`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
 - **消费者已接入**：AI 试卷导入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
@@ -277,7 +278,7 @@
 | `paper_versions` | paper_id, version, content_json, content_hash, question_count, total_score | 不可变内容快照；内容哈希用于避免重复版本 |
 | `paper_usages` | paper_id, paper_version_id, exam_id, teacher_id | 哪场考试用了试卷的哪个版本，UNIQUE(exam_id) |
 | `teaching_resources` | title, category, file_name, storage_kind, builtin_key, storage_name, download_count, is_active | 内置模板与教师上传资源；内置资源删除为停用 |
-| `teacher_ai_configs` | teacher_id, base_url, model, api_key_cipher, api_key_hint, last_test_* | 每位教师自己的模型服务；Key 加密存储，仅返回末四位 |
+| `teacher_ai_configs` | teacher_id, protocol, base_url, model, api_key_cipher, api_key_hint, last_test_* | 每位教师自己的模型服务与协议；Key 加密存储，仅返回末四位 |
 
 约定：
 

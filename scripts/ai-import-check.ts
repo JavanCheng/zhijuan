@@ -135,6 +135,7 @@ try {
   check('未配置模型时返回可读错误', unconfigured.status === 400 && String(unconfigured.json.error).includes('AI 设置'), String(unconfigured.json.error));
 
   const saved = await api('PUT', '/teacher/ai/config', {
+    protocol: 'openai',
     baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     model: 'mock-paper',
     apiKey: 'sk-ai-import',
