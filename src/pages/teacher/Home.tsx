@@ -138,14 +138,16 @@ export function TeacherHome() {
       <PageHeader title="考试管理" subtitle="查看每场考试的进度，并继续当前需要完成的工作。"
         extra={<Button type="primary" aria-label="新建考试" icon={<PlusOutlined />} onClick={() => setCreating(true)}>新建考试</Button>} />
       {exams ? (
-        <Card className="mb-4" styles={{ body: { padding: '12px 16px' } }}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Segmented<Filter> className="max-w-full overflow-x-auto" aria-label="考试状态" value={filter} options={FILTERS.map(({ label, value }) => ({
-              value, label: `${label} ${sorted.filter((exam) => matchesFilter(exam, value)).length}`,
-            }))} onChange={(value) => updateFilter('status', value)} />
-            <Input className="!w-full sm:!w-[240px]" prefix={<SearchOutlined aria-hidden />} aria-label="搜索考试标题" placeholder="搜索考试标题" allowClear value={keyword} onChange={(event) => updateFilter('q', event.target.value)} />
-          </div>
-        </Card>
+        <div className="mb-5">
+          <Card styles={{ body: { padding: '16px 20px' } }}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <Segmented<Filter> className="max-w-full overflow-x-auto" aria-label="考试状态" value={filter} options={FILTERS.map(({ label, value }) => ({
+                value, label: `${label} ${sorted.filter((exam) => matchesFilter(exam, value)).length}`,
+              }))} onChange={(value) => updateFilter('status', value)} />
+              <Input className="!w-full sm:!w-[260px]" prefix={<SearchOutlined aria-hidden />} aria-label="搜索考试标题" placeholder="搜索考试标题" allowClear value={keyword} onChange={(event) => updateFilter('q', event.target.value)} />
+            </div>
+          </Card>
+        </div>
       ) : null}
       {loadFailed && exams ? <Alert className="mb-4" type="warning" showIcon title="加载失败，仍显示上次读取的考试" action={<Button size="small" onClick={() => void load()}>重试</Button>} /> : null}
       {exams === null && loadFailed ? (
@@ -158,33 +160,33 @@ export function TeacherHome() {
         <Card><EmptyState title="没有匹配的考试" description="试试其他标题或考试状态。"
           action={<Button onClick={() => { const next = new URLSearchParams(params); next.delete('status'); next.delete('q'); setParams(next, { replace: true }); }}>清除筛选</Button>} /></Card>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-4">
           {visible.map((exam) => {
             const action = nextAction(exam);
             const detail = `/teacher/exam/${exam.id}`;
             return (
-              <Card key={exam.id} styles={{ body: { padding: '14px 16px' } }}>
-                <div className="grid items-center gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <Card key={exam.id} className="lift-card" styles={{ body: { padding: '20px 24px' } }}>
+                <div className="grid items-center gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_auto]">
                   <div className="min-w-0">
-                    <h2 className="m-0 text-[15px] font-semibold [overflow-wrap:anywhere]"><Link to={detail} state={{ returnTo }}>{exam.title}</Link></h2>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <h2 className="m-0 text-base font-semibold [overflow-wrap:anywhere]"><Link to={detail} state={{ returnTo }}>{exam.title}</Link></h2>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <ExamStatusTag status={exam.status} />
                       {exam.resultsPublished ? <Pill tone="green">成绩已发布</Pill> : null}
-                      <span className="text-xs text-ui-tertiary">{formatDate(exam.createdAt)}</span>
+                      <span className="text-[12.5px] text-ui-tertiary">{formatDate(exam.createdAt)}</span>
                     </div>
                   </div>
-                  <div className="text-xs leading-6 text-ui-secondary">
-                    <div>{exam.questionCount} 题 · {scoreText(exam.totalScore)} 分 · {exam.durationMin} 分钟</div>
-                    {exam.status !== 'draft' ? <div className="flex flex-wrap gap-x-3">
+                  <div className="text-[13px] leading-6">
+                    <div className="font-medium text-ui-primary">{exam.questionCount} 题 · {scoreText(exam.totalScore)} 分 · {exam.durationMin} 分钟</div>
+                    {exam.status !== 'draft' ? <div className="mt-1 flex flex-wrap gap-x-3 text-ui-secondary">
                       <span>已评分 {exam.gradedCount} 份</span>
                       {exam.pendingCount ? <span>评分中 {exam.pendingCount} 份</span> : null}
                       {exam.reviewCount ? <span className="text-ui-warning-text">待复核 {exam.reviewCount} 份</span> : null}
                     </div> : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {action.to !== detail ? <Button size="small" onClick={() => navigate(detail, { state: { returnTo } })}>试卷预览</Button> : null}
-                    {exam.status === 'draft' ? <Button size="small" type="text" danger onClick={() => removeExam(exam)}>删除</Button> : null}
-                    <Button size="small" type="primary" onClick={() => navigate(action.to, { state: { returnTo } })}>{action.label}</Button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {action.to !== detail ? <Button onClick={() => navigate(detail, { state: { returnTo } })}>试卷预览</Button> : null}
+                    {exam.status === 'draft' ? <Button type="text" danger onClick={() => removeExam(exam)}>删除</Button> : null}
+                    <Button type="primary" onClick={() => navigate(action.to, { state: { returnTo } })}>{action.label}</Button>
                   </div>
                 </div>
               </Card>
