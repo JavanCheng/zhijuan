@@ -10,7 +10,6 @@ import {
   Modal,
   Space,
   Checkbox,
-  Radio,
   Spin,
   Steps,
   Table,
@@ -166,7 +165,6 @@ export function TeacherExam() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [audience, setAudience] = useState<'classes' | 'school'>('classes');
   const [classIds, setClassIds] = useState<number[]>([]);
   const [classes, setClasses] = useState<Array<{ id: number; name: string; activeCount: number }> | null>(null);
   const [publishError, setPublishError] = useState('');
@@ -174,6 +172,7 @@ export function TeacherExam() {
   const [studentPreview, setStudentPreview] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<QuestionTeacher | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
 
   const [runtimeAvailable, setRuntimeAvailable] = useState<boolean | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
@@ -217,6 +216,10 @@ export function TeacherExam() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    setSelectedQuestionIds((current) => current.filter((id) => exam?.questions.some((question) => question.id === id)));
+  }, [exam]);
+
   async function confirmImport() {
     if (!importResult || !exam) return;
     setBusy(true);
@@ -257,7 +260,7 @@ export function TeacherExam() {
     setBusy(true);
     setPublishError('');
     try {
-      await post(`/api/teacher/exams/${examId}/publish`, { audience: audience === 'school' ? { type: 'school' } : { type: 'classes', classIds } });
+      await post(`/api/teacher/exams/${examId}/publish`, { audience: { type: 'classes', classIds } });
       setPublishOpen(false);
       void message.success('考试已发布，应考名单已保存');
       await load();
@@ -306,9 +309,32 @@ export function TeacherExam() {
       onOk: async () => {
         try {
           await del(`/api/teacher/questions/${question.id}`);
+          setSelectedQuestionIds((current) => current.filter((id) => id !== question.id));
           await load();
         } catch (err) {
           void message.error(err instanceof Error ? err.message : '删除失败');
+        }
+      },
+    });
+  }
+
+  function removeSelectedQuestions() {
+    if (!selectedQuestionIds.length || locked) return;
+    modal.confirm({
+      title: `删除 ${selectedQuestionIds.length} 道题`,
+      content: '删除后题号会自动重排，确定删除吗？',
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const result = await post<{ deleted: number }>(`/api/teacher/exams/${examId}/questions/bulk-delete`, { ids: selectedQuestionIds });
+          setSelectedQuestionIds([]);
+          void message.success(`已删除 ${result.deleted} 道题`);
+          await load();
+        } catch (err) {
+          void message.error(err instanceof Error ? err.message : '删除失败');
+          throw err;
         }
       },
     });
@@ -329,6 +355,10 @@ export function TeacherExam() {
   const hasQuestions = exam.questions.length > 0;
   const locked = exam.submissionCount > 0;
   const showImport = !hasQuestions || importExpanded;
+  const selectableClasses = classes?.filter((item) => item.activeCount > 0) ?? [];
+  const selectedStudentCount = classes?.filter((item) => classIds.includes(item.id)).reduce((total, item) => total + item.activeCount, 0) ?? 0;
+  const allClassesSelected = selectableClasses.length > 0 && selectableClasses.every((item) => classIds.includes(item.id));
+  const someClassesSelected = classIds.length > 0 && !allClassesSelected;
   const errorCount = importResult?.counts.errors ?? 0;
   const previewQuestions = importResult?.questions ?? [];
   const reviewQuestions = previewQuestions.filter((question) => question.needsManual).length;
@@ -359,7 +389,7 @@ export function TeacherExam() {
   if (hasQuestions) stepCurrent = 1;
 
   const columns: TableProps<QuestionTeacher>['columns'] = [
-    { title: '题号', dataIndex: 'seq', width: 64, align: 'center' },
+    { title: '题号', dataIndex: 'seq', width: 56, align: 'center' },
     ...(exam.sections.length ? [{
       title: '大题',
       width: 104,
@@ -368,7 +398,7 @@ export function TeacherExam() {
         return section ? <SectionTag section={section} /> : <span className="text-[12px] text-ui-tertiary">—</span>;
       },
     }] : []),
-    { title: '题型', dataIndex: 'type', width: 88, render: (_, q) => <TypeTag type={q.type} /> },
+    { title: '题型', dataIndex: 'type', width: 84, render: (_, q) => <TypeTag type={q.type} /> },
     {
       title: '题干',
       dataIndex: 'stemHtml',
@@ -403,17 +433,17 @@ export function TeacherExam() {
     },
     {
       title: '答案 / 测试点',
-      width: 190,
+      width: 170,
       render: (_, q) => <span className="question-answer-cell">{answerCellText(q)}</span>,
     },
     {
       title: '分值',
-      width: 108,
+      width: 100,
       render: (_, q) => <ScoreCell question={q} onSave={(value) => updateScore(q, value)} />,
     },
     {
       title: '操作',
-      width: 122,
+      width: 116,
       align: 'right',
       render: (_, q) => (
         <Space size={3}><Button size="small" type="link" disabled={locked} onClick={() => setEditingQuestion(q)}>编辑题目</Button><IconButton
@@ -428,6 +458,13 @@ export function TeacherExam() {
       ),
     },
   ];
+
+  const rowSelection: TableProps<QuestionTeacher>['rowSelection'] = {
+    selectedRowKeys: selectedQuestionIds,
+    onChange: (keys) => setSelectedQuestionIds(keys.map(Number)),
+    columnWidth: 40,
+    getCheckboxProps: () => ({ disabled: locked }),
+  };
 
   return (
     <Page className="teacher-paper-workspace">
@@ -515,6 +552,14 @@ export function TeacherExam() {
                 {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
                 <Pill>{exam.questions.length} 题</Pill>
                 <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
+                {selectedQuestionIds.length ? (
+                  <>
+                    <span className="text-[12px] text-ui-secondary">已选 {selectedQuestionIds.length} 题</span>
+                    <Button size="small" danger icon={<DeleteOutlined />} disabled={locked} onClick={removeSelectedQuestions}>
+                      批量删除
+                    </Button>
+                  </>
+                ) : null}
               </Space>
             }
             styles={{ body: { padding: 0 } }}
@@ -522,6 +567,7 @@ export function TeacherExam() {
             <Table
               rowKey="id"
               size="middle"
+              rowSelection={rowSelection}
               columns={columns}
               dataSource={exam.questions}
               pagination={false}
@@ -659,23 +705,40 @@ export function TeacherExam() {
         styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}>
         <TeacherPaperPreview exam={exam} draft />
       </Modal>
-      <Modal open={publishOpen} title="检查并发布考试" okText="发布考试" confirmLoading={busy} onOk={() => void publish()}
-        onCancel={() => setPublishOpen(false)} okButtonProps={{ disabled: !classes || (audience === 'classes' && classIds.length === 0) }}>
-        <div className="grid gap-3">
-          <p>发布时会保存启用学生的应考名单，之后转班不会改变本场考试的名单。</p>
-          {runtimeAvailable === false ? <Alert type="warning" showIcon title="暂无法确认 Python 运行环境" description="代码题可能无法自动评分。建议先联系管理员检查运行环境，或准备人工评分。" /> : null}
-          <Radio.Group value={audience} onChange={(event) => setAudience(event.target.value)} options={[
-            { value: 'classes', label: '指定班级' }, { value: 'school', label: '全校启用学生' },
-          ]} />
-          {audience === 'classes' ? <div role="group" aria-label="应考班级" className="max-h-56 overflow-auto rounded-lg border border-ui-line p-3">
-            {!classes ? (publishError ? null : <Spin size="small" />) : classes.length ? (
-              <Checkbox.Group className="!grid gap-2" value={classIds} onChange={(values) => setClassIds(values.map(Number))}
-                options={classes.map((item) => ({ value: item.id, label: `${item.name}（${item.activeCount} 位启用）`, disabled: item.activeCount === 0 }))} />
-            ) : <p>暂无班级，请先在班级管理中添加。</p>}
-            {classes && classIds.length ? <p className="mt-3 text-ui-secondary">预计应考 {classes.filter((item) => classIds.includes(item.id)).reduce((total, item) => total + item.activeCount, 0)} 人，最终以发布时名册为准。</p> : null}
-          </div> : (
-            <Alert type="warning" showIcon title="全校启用学生均可参加考试" />
-          )}
+      <Modal open={publishOpen} title="发布考试" okText="确认发布" confirmLoading={busy} onOk={() => void publish()}
+        onCancel={() => setPublishOpen(false)} okButtonProps={{ disabled: !classes || classIds.length === 0 }}>
+        <div className="grid gap-4">
+          {runtimeAvailable === false ? <Alert type="warning" showIcon title="暂无法确认 Python 运行环境，代码题可能无法自动评分。" /> : null}
+          {!classes ? (publishError ? null : <div className="py-2"><Spin size="small" /></div>) : classes.length ? (
+            <div className="publish-class-box">
+              <div className="publish-class-head">
+                <Checkbox
+                  checked={allClassesSelected}
+                  indeterminate={someClassesSelected}
+                  disabled={!selectableClasses.length}
+                  onChange={(event) => setClassIds(event.target.checked ? selectableClasses.map((item) => item.id) : [])}
+                >
+                  全选
+                </Checkbox>
+                <span>{classIds.length ? `已选 ${classIds.length} 个班 · ${selectedStudentCount} 人` : '请选择班级'}</span>
+              </div>
+              <div className="publish-class-list" role="group" aria-label="应考班级">
+                {classes.map((item) => (
+                  <Checkbox
+                    key={item.id}
+                    checked={classIds.includes(item.id)}
+                    disabled={item.activeCount === 0}
+                    onChange={(event) => setClassIds((current) => event.target.checked
+                      ? [...current, item.id]
+                      : current.filter((id) => id !== item.id))}
+                  >
+                    <span className="publish-class-name">{item.name}</span>
+                    <span className="publish-class-count">{item.activeCount} 人</span>
+                  </Checkbox>
+                ))}
+              </div>
+            </div>
+          ) : <p className="m-0 text-[13px] text-ui-secondary">暂无班级，请先在班级管理中添加。</p>}
           {publishError ? <Alert type="error" showIcon title={publishError} /> : null}
         </div>
       </Modal>

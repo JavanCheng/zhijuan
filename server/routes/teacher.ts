@@ -441,6 +441,36 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
+  // 批量删除题目：一次事务内删除并重排题号，避免前端逐题请求造成半删除状态。
+  app.post('/teacher/exams/:id/questions/bulk-delete', async (req) => {
+    const user = requireTeacher(req);
+    const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
+    if (exam.status !== 'draft') throw new HttpError(409, '已发布的试卷只允许预览');
+    const parsed = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500) }).safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, '请选择要删除的题目');
+    const submitted = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?', exam.id)?.c ?? 0;
+    if (submitted > 0) throw new HttpError(400, '已有学生提交，不能删除题目');
+
+    const uniqueIds = [...new Set(parsed.data.ids)];
+    const placeholders = uniqueIds.map(() => '?').join(',');
+    const existing = all<{ id: number }>(
+      `SELECT id FROM questions WHERE exam_id = ? AND id IN (${placeholders})`,
+      exam.id,
+      ...uniqueIds,
+    );
+    if (!existing.length) throw new HttpError(400, '没有可删除的题目');
+    const ids = existing.map((row) => row.id);
+    const idPlaceholders = ids.map(() => '?').join(',');
+
+    tx(() => {
+      run(`DELETE FROM questions WHERE id IN (${idPlaceholders})`, ...ids);
+      const left = all<{ id: number }>('SELECT id FROM questions WHERE exam_id = ? ORDER BY seq', exam.id);
+      left.forEach((row, index) => run('UPDATE questions SET seq = ? WHERE id = ?', index + 1, row.id));
+      audit(user.id, 'exam', exam.id, 'delete_questions', { ids }, { deleted: ids.length });
+    });
+    return { ok: true, deleted: ids.length };
+  });
+
   app.post('/teacher/exams/:id/publish', async (req) => {
     const user = requireTeacher(req);
     const body = z.object({ audience: z.discriminatedUnion('type', [

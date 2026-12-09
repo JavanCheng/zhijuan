@@ -199,7 +199,7 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 3. 退出管理员，打开 <http://127.0.0.1:8787/teacher/login>，用刚才的手机号登录教师工作台。先进入 **教学资源**，打开「班级名册模板（Excel）」，填写学生后从 **班级管理 → 导入名单** 导入。
 4. 回到 **考试管理** 点 **新建考试**；进入试卷页，在「开始录入题目」中选择 **标准试卷**，点 **用示例模板试试**（等价于上传 `templates/题目模板.docx`）。
 5. 检查解析预览：6 题、100 分、0 错误 → **确认录入**。
-6. 点 **发布考试**，选择应考班级（或明确勾选全校）。
+6. 点 **发布考试**，勾选应考班级（可全选）。
 7. 退出，打开 <http://127.0.0.1:8787/student/login>，用刚导入的学生的 **姓名 + 学号** 登录，进入考试作答（代码题已内置 Python 起始模板）。
 8. 提交后等待几秒，自动评分完成。
 9. 回到教师端 **批改与出分**：能看到自动分、代码题每个测试点的通过情况；给简答题打分，或点「确认全部自动分」。
@@ -589,6 +589,7 @@ zhijuan/
 | POST | `/api/teacher/exams/:id/import` | 解析 Word（multipart，可同时传 `paper` + `answer`；或 `{"sample":true}`） |
 | POST | `/api/teacher/exams/:id/ai-import` | AI 解析试卷：JSON `{ text }`，或 multipart 上传 `file`（`.docx/.txt/.md`）；只返回预览，不写库 |
 | PUT | `/api/teacher/exams/:id/questions` | 整卷写入（覆盖，仅未发布且无提交） |
+| POST | `/api/teacher/exams/:id/questions/bulk-delete` | 批量删除题目并重排剩余题号（仅未发布且无提交） |
 | POST | `/api/teacher/exams/:id/questions` | 手动新增一道题（追加到卷末） |
 | PATCH/DELETE | `/api/teacher/questions/:id` | 改题干 / 解析 / 分值 / 选项 / 答案；删题 |
 | POST | `/api/teacher/exams/:id/publish` | 发布，必须带 `{ audience: { type: "classes", classIds } \| { type: "school" } }` |

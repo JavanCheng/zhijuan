@@ -306,8 +306,8 @@
   font-weight: 600;
 }
 
-.question-list-card .ant-table-tbody > tr > td { padding: 15px 12px !important; }
-.question-list-card .ant-table-tbody > tr:hover > td { background: var(--ui-surface-subtle) !important; }
+.question-list-card .ant-table-tbody > tr:not(.ant-table-measure-row) > td { padding: 15px 12px !important; }
+.question-list-card .ant-table-tbody > tr:not(.ant-table-measure-row):hover > td { background: var(--ui-surface-subtle) !important; }
 .question-answer-cell { color: var(--ui-content-secondary); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .question-list-card .paper-stem-summary { font-size: 13px; line-height: 1.65; }
 .question-list-card .paper-stem-cell { gap: 8px; }
@@ -333,3 +333,63 @@
 }
 
 .question-entry-card.is-collapsed .ant-card-head { border-bottom: 0; }
+
+/* 发布考试：多选班级 + 全选 */
+.publish-class-box {
+  overflow: hidden;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-lg);
+}
+
+.publish-class-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ui-border-default);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-content-secondary);
+  font-size: 12px;
+}
+
+.publish-class-list {
+  display: grid;
+  gap: 2px;
+  max-height: 264px;
+  overflow: auto;
+  padding: 6px;
+}
+
+.publish-class-list .ant-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: var(--ui-radius-md);
+}
+
+.publish-class-list .ant-checkbox-wrapper:hover { background: var(--ui-surface-subtle); }
+
+.publish-class-list .ant-checkbox-wrapper > span:last-child {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.publish-class-name { overflow-wrap: anywhere; }
+
+.publish-class-count {
+  flex: none;
+  color: var(--ui-content-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 题目列表：批量选择行 */
+.question-list-card .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: color-mix(in srgb, var(--ui-action-primary) 5%, var(--ui-surface-default)) !important;
+}
