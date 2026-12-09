@@ -14,7 +14,6 @@ import {
   Spin,
   Steps,
   Table,
-  Typography,
 } from 'antd';
 import type { TableProps } from 'antd';
 import {
@@ -34,8 +33,6 @@ import { QuestionCreator } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
 import './paper-workspace.css';
 import { formatAnswerSpec, imageSources, scoreText, stripHtml } from '../../format';
-
-const { Text } = Typography;
 
 function ScoreCell({ question, onSave }: { question: QuestionTeacher; onSave: (value: number) => void }) {
   const [value, setValue] = useState<number | null>(question.score);
@@ -135,6 +132,25 @@ function PreviewQuestionDetails({ question }: { question: ParsedQuestion }) {
       ) : null}
     </div>
   );
+}
+
+function answerCellText(question: QuestionTeacher): string {
+  if (question.type === 'code') return `${question.testCases.length} 个测试点`;
+  if (question.type === 'short') return '人工评分';
+  const spec = question.answer;
+  if (!spec) return '—';
+  switch (spec.kind) {
+    case 'choice':
+      return spec.keys.join(' / ') || '—';
+    case 'bool':
+      return spec.value ? '正确' : '错误';
+    case 'fill':
+      return spec.blanks.map((accepted, index) => `第 ${index + 1} 空 ${accepted[0] ?? '—'}`).join('；');
+    case 'reference':
+      return spec.text ? '见参考答案' : '—';
+    default:
+      return '—';
+  }
 }
 
 export function TeacherExam() {
@@ -343,15 +359,15 @@ export function TeacherExam() {
   if (hasQuestions) stepCurrent = 1;
 
   const columns: TableProps<QuestionTeacher>['columns'] = [
-    { title: '题号', dataIndex: 'seq', width: 64 },
-    {
+    { title: '题号', dataIndex: 'seq', width: 64, align: 'center' },
+    ...(exam.sections.length ? [{
       title: '大题',
       width: 104,
-      render: (_, q) => {
+      render: (_: unknown, q: QuestionTeacher) => {
         const section = q.sectionIndex != null ? exam.sections[q.sectionIndex] : undefined;
         return section ? <SectionTag section={section} /> : <span className="text-[12px] text-ui-tertiary">—</span>;
       },
-    },
+    }] : []),
     { title: '题型', dataIndex: 'type', width: 88, render: (_, q) => <TypeTag type={q.type} /> },
     {
       title: '题干',
@@ -387,16 +403,8 @@ export function TeacherExam() {
     },
     {
       title: '答案 / 测试点',
-      width: 170,
-      render: (_, q) => (
-        <Text type="secondary" style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {q.type === 'code'
-            ? `${q.testCases.length} 个测试点`
-            : q.type === 'short'
-              ? '人工评分'
-              : formatAnswerSpec(q.type, q.answer, q.options).split('\n')[0]}
-        </Text>
-      ),
+      width: 190,
+      render: (_, q) => <span className="question-answer-cell">{answerCellText(q)}</span>,
     },
     {
       title: '分值',
@@ -405,7 +413,8 @@ export function TeacherExam() {
     },
     {
       title: '操作',
-      width: 118,
+      width: 122,
+      align: 'right',
       render: (_, q) => (
         <Space size={3}><Button size="small" type="link" disabled={locked} onClick={() => setEditingQuestion(q)}>编辑题目</Button><IconButton
           type="text"
@@ -448,7 +457,7 @@ export function TeacherExam() {
       />
 
 
-      <Card className="mb-5" styles={{ body: { padding: '18px 22px' } }}>
+      <Card className="exam-steps-card mb-6" styles={{ body: { padding: '20px 24px' } }}>
         <Steps
           size="small"
           current={Math.min(stepCurrent, 4)}
@@ -470,7 +479,7 @@ export function TeacherExam() {
         />
       ) : (
         <Card
-          className="mb-5"
+          className="question-entry-card mb-6"
           title={hasQuestions ? '题目录入' : '开始录入题目'}
           extra={hasQuestions ? (
             <Button size="small" onClick={() => setImportExpanded((value) => !value)}>
@@ -499,6 +508,7 @@ export function TeacherExam() {
 
       {hasQuestions ? (
         <Card
+          className="question-list-card"
           title="题目列表"
           extra={
             <Space size={8} wrap>
@@ -515,7 +525,7 @@ export function TeacherExam() {
             columns={columns}
             dataSource={exam.questions}
             pagination={false}
-            scroll={{ x: 940 }}
+            scroll={{ x: exam.sections.length ? 1070 : 980 }}
           />
         </Card>
       ) : null}
