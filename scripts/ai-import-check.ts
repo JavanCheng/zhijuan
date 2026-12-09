@@ -1,5 +1,5 @@
-// AI 试卷导入自检：临时库 + 本地 mock 模型服务，不访问外网。
-// 覆盖：未配置模型、文本解析预览、预览不写库、确认导入、文件导入、模型坏输出。
+// AI 试卷录入自检：临时库 + 本地 mock 模型服务，不访问外网。
+// 覆盖：未配置模型、文本解析预览、预览不写库、确认录入、文件录入、模型坏输出。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -127,7 +127,7 @@ try {
   await waitReady();
   const teacher = await ensureDemoTeacher(BASE);
   await api('POST', '/auth/teacher/login', { username: teacher.phone, password: teacher.password });
-  const exam = await api<{ id: number }>('POST', '/teacher/exams', { title: 'AI 导入自检', durationMin: 45 });
+  const exam = await api<{ id: number }>('POST', '/teacher/exams', { title: 'AI 录入自检', durationMin: 45 });
   check('创建考试', exam.status === 200 && exam.json.id > 0);
   const examId = exam.json.id;
 
@@ -144,7 +144,7 @@ try {
 
   const text = 'AI 自检试卷：请解析以下题目……（此处为测试文本，长度足够触发模型调用）';
   const preview = await api<ImportPreview>('POST', `/teacher/exams/${examId}/ai-import`, { text });
-  check('AI 文本导入返回预览', preview.status === 200 && preview.json.counts?.total === 6, `status=${preview.status}`);
+  check('AI 文本录入返回预览', preview.status === 200 && preview.json.counts?.total === 6, `status=${preview.status}`);
   check('预览包含大题', preview.json.sections?.length === 1 && preview.json.sections[0].title === '综合题一');
   check('题型与答案被转换', preview.json.questions?.[0]?.answer.kind === 'choice' && preview.json.questions[1].answer.kind === 'choice');
   check('填空题保留逐空答案', preview.json.questions?.[3]?.answer.blanks?.length === 2);
@@ -167,7 +167,7 @@ try {
   const docx = fs.readFileSync(path.join(ROOT, 'templates', '题目模板.docx'));
   form.append('file', new Blob([docx], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), '试卷.docx');
   const fromFile = await api<ImportPreview>('POST', `/teacher/exams/${examId}/ai-import`, form);
-  check('上传 .docx 走 AI 导入', fromFile.status === 200 && fromFile.json.counts?.total === 6, `status=${fromFile.status}`);
+  check('上传 .docx 走 AI 录入', fromFile.status === 200 && fromFile.json.counts?.total === 6, `status=${fromFile.status}`);
 
   const repaired = await api<ImportPreview>('POST', `/teacher/exams/${examId}/ai-import`, { text: '触发修复成功：第一次返回坏 JSON，第二次要求修正，至少二十个字。' });
   check('坏 JSON 自动修正一次后成功', repaired.status === 200 && repaired.json.counts?.total === 6, `status=${repaired.status}`);
@@ -176,11 +176,11 @@ try {
   check('模型坏输出返回 422', broken.status === 422 && String(broken.json.error).includes('不是可解析的题目 JSON'), `status=${broken.status} ${broken.json.error ?? ''}`);
 
   await api('DELETE', '/teacher/ai/config');
-  const afterDelete = await api<{ error?: string }>('POST', `/teacher/exams/${examId}/ai-import`, { text: '清除配置后再次尝试导入，应该收到未配置提示。' });
-  check('清除配置后拒绝 AI 导入', afterDelete.status === 400 && String(afterDelete.json.error).includes('AI 设置'));
+  const afterDelete = await api<{ error?: string }>('POST', `/teacher/exams/${examId}/ai-import`, { text: '清除配置后再次尝试录入，应该收到未配置提示。' });
+  check('清除配置后拒绝 AI 录入', afterDelete.status === 400 && String(afterDelete.json.error).includes('AI 设置'));
 } catch (error) {
   failed += 1;
-  console.error('\n✗ AI 试卷导入自检失败：', error);
+  console.error('\n✗ AI 试卷录入自检失败：', error);
   console.error(serverLog.slice(-2000));
   process.exitCode = 1;
 } finally {

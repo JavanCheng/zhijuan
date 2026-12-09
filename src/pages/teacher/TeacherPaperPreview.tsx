@@ -229,7 +229,7 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
             ))}
           </div>
         </div>
-      ) : <div className="teacher-paper-empty"><FileTextOutlined aria-hidden="true" /><strong>暂时没有题目</strong><p>导入试卷后，题目和参考答案会在这里显示。</p></div>}
+      ) : <div className="teacher-paper-empty"><FileTextOutlined aria-hidden="true" /><strong>暂时没有题目</strong><p>录入试卷后，题目和参考答案会在这里显示。</p></div>}
     </div>
   );
 }

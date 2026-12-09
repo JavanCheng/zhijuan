@@ -1,4 +1,4 @@
-// 题目图片存储：导入 Word 时，mammoth 会把图片转成 data URI。
+// 题目图片存储：录入 Word 时，mammoth 会把图片转成 data URI。
 // 直接入库会让题干、试卷版本和学生答题接口都背上几百 KB 的 base64，
 // 因此这里把图片落到 data/media/，题干里只保留内容哈希文件名。
 import crypto from 'node:crypto';
@@ -79,7 +79,7 @@ export interface ContentWithImages {
   explanationHtml?: string | null;
 }
 
-/** 对一组题目做图片外置，供导入预览、整卷保存和单题编辑复用。 */
+/** 对一组题目做图片外置，供录入预览、整卷保存和单题编辑复用。 */
 export function externalizeQuestionImages<T extends ContentWithImages>(questions: T[]): number {
   let count = 0;
   for (const question of questions) {

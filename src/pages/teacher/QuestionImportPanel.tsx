@@ -31,7 +31,7 @@ function SelectedFile({ file, onRemove }: { file: File; onRemove: () => void }) 
 const MODES: Array<{ value: ImportMode; title: string; description: string; icon: ReactNode }> = [
   { value: 'standard', title: '标准试卷', description: '题目和答案在同一份 Word', icon: <FileWordOutlined /> },
   { value: 'split', title: '题目、答案分开', description: '两份 Word，分别上传', icon: <CopyOutlined /> },
-  { value: 'ai', title: 'AI 智能导入', description: '粘贴文本或上传文件', icon: <RobotOutlined /> },
+  { value: 'ai', title: 'AI 智能录入', description: '粘贴文本或上传文件', icon: <RobotOutlined /> },
 ];
 
 export function QuestionImportPanel({
@@ -130,7 +130,7 @@ export function QuestionImportPanel({
       disabled: aiLoading,
       beforeUpload: (next) => {
         if (!/\.(docx|txt|md)$/i.test(next.name)) {
-          void message.warning('AI 导入支持 .docx、.txt、.md');
+          void message.warning('AI 录入支持 .docx、.txt、.md');
           return Upload.LIST_IGNORE;
         }
         if (next.size > 20 * 1024 * 1024) {
@@ -203,7 +203,7 @@ export function QuestionImportPanel({
 
       {mode ? (
         <div className="question-import-panel">
-          {hasQuestions ? <Alert className="mb-3" type="warning" showIcon title="导入会替换当前全部题目。" /> : null}
+          {hasQuestions ? <Alert className="mb-3" type="warning" showIcon title="录入会替换当前全部题目。" /> : null}
 
           {mode === 'standard' ? (
             <>

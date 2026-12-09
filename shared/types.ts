@@ -158,7 +158,7 @@ export interface ExamDetailTeacher extends ExamSummary {
   questions: QuestionTeacher[];
   sections: QuestionSection[];
   submissionCount: number;
-  /** 从试卷库复用的来源；草稿导入后也会自动沉淀为试卷资产 */
+  /** 从试卷库复用的来源；草稿录入后也会自动沉淀为试卷资产 */
   paper: PaperLink | null;
 }
 

@@ -47,7 +47,7 @@ const baseExam = get(
    ORDER BY e.id LIMIT 1`,
 );
 if (!baseExam) {
-  console.error('数据库里还没有含题目的考试，请先运行 scripts/demo-setup.ps1 或手动导入一份试卷。');
+  console.error('数据库里还没有含题目的考试，请先运行 scripts/demo-setup.ps1 或手动录入一份试卷。');
   process.exit(1);
 }
 

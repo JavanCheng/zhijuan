@@ -226,6 +226,22 @@ ensureColumn('users', 'phone', 'phone TEXT');
 ensureColumn('users', 'teacher_password_state', "teacher_password_state TEXT CHECK (teacher_password_state IN ('default', 'custom'))");
 // AI 配置新增协议类型；旧配置默认按 OpenAI 兼容协议处理
 ensureColumn('teacher_ai_configs', 'protocol', "protocol TEXT NOT NULL DEFAULT 'openai'");
+// 术语统一：早期试卷版本说明里的“导入”改为“录入”
+run("UPDATE paper_versions SET note = '从 Word 录入' WHERE note = '从 Word 导入'");
+run("UPDATE paper_versions SET note = '从考试归档' WHERE note = '从考试导入'");
+// 术语统一：内置试卷样例中未被教师改过的说明也改为“录入”
+run(
+  'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
+  '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的录入格式。',
+  'paper-sample',
+  '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的导入格式。',
+);
+run(
+  'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
+  '与真实试卷样例配套的参考答案。录入时可单独上传，系统会按题号与试卷对齐。',
+  'paper-sample-answer',
+  '与真实试卷样例配套的参考答案。导入时可单独上传，系统会按题号与试卷对齐。',
+);
 
 
 export function all<T = Record<string, unknown>>(sql: string, ...params: Param[]): T[] {

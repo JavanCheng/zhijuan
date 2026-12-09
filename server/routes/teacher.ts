@@ -236,7 +236,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     return { url };
   });
 
-  // 确认导入：整卷替换
+  // 确认录入：整卷替换
   app.put('/teacher/exams/:id/questions', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
@@ -245,7 +245,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) throw new HttpError(400, `题目数据不合法：${parsed.error.issues[0]?.message ?? ''}`);
 
     const submitted = get<{ c: number }>('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?', exam.id)?.c ?? 0;
-    if (submitted > 0) throw new HttpError(400, '已有学生提交，不能重新导入题目');
+    if (submitted > 0) throw new HttpError(400, '已有学生提交，不能重新录入题目');
 
     externalizeQuestionImages(parsed.data.questions);
     for (const section of parsed.data.sections) section.html = externalizeHtmlImages(section.html).html;
@@ -283,8 +283,8 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
           );
         });
       });
-      // 每次确认导入都把试卷沉淀为可长期维护的资产；已有来源资产时追加版本。
-      capturePaperFromExam(user.id, exam.id, { note: '从 Word 导入' });
+      // 每次确认录入都把试卷沉淀为可长期维护的资产；已有来源资产时追加版本。
+      capturePaperFromExam(user.id, exam.id, { note: '从 Word 录入' });
     });
 
     return examDetail(get<ExamRow>('SELECT * FROM exams WHERE id = ?', exam.id)!);
@@ -454,7 +454,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
       if (exam.status !== 'draft') throw new HttpError(409, '只有未发布的考试可以发布');
       const stats = examStats(exam.id);
-      if (!stats.questionCount) throw new HttpError(400, '试卷还没有题目，请先导入 Word');
+      if (!stats.questionCount) throw new HttpError(400, '试卷还没有题目，请先录入 Word');
       const audience = snapshotAudience(exam.id, body.data.audience);
       run("UPDATE exams SET status = 'published' WHERE id = ?", exam.id);
       audit(user.id, 'exam', exam.id, 'publish', null, { audience });

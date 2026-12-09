@@ -204,7 +204,7 @@ export function capturePaperFromExam(
     ts,
   );
   const paper = get<PaperRow>('SELECT * FROM papers WHERE id = ?', result.lastInsertRowid)!;
-  const version = insertVersion(paper, content, meta.note ?? '从考试导入');
+  const version = insertVersion(paper, content, meta.note ?? '从考试归档');
   upsertUsage(paper.id, version.versionId, examId, teacherId);
   return { paperId: paper.id, version: version.version, created: true, changed: true };
 }

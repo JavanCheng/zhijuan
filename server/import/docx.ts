@@ -463,7 +463,7 @@ export function parseLegacyBlocks(blocks: Block[], warningCount = 0): ImportResu
   };
 }
 
-/* ───────────────────── 导入入口：两套格式自动分发 ───────────────────── */
+/* ───────────────────── 录入入口：两套格式自动分发 ───────────────────── */
 
 export interface ImportFile {
   buffer: Buffer;
@@ -474,7 +474,7 @@ export interface ImportFile {
 const ANSWER_FILE_RE = /答案|参考|answer|key/i;
 
 /**
- * 统一导入入口：
+ * 统一录入入口：
  * - 只有一份 docx：自动识别是「模板格式」还是「真实试卷格式」；
  * - 两份 docx：按文件名把「参考答案」挑出来，真实试卷格式下自动按大题+题号合并。
  */

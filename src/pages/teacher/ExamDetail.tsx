@@ -131,10 +131,10 @@ export function TeacherExam() {
       setImportResult(null);
       setImportExpanded(false);
       setImportReset((value) => value + 1);
-      void message.success('题目已导入，请核对分值后发布考试');
+      void message.success('题目已录入，请核对分值后发布考试');
       await load();
     } catch (err) {
-      void message.error(err instanceof Error ? err.message : '导入失败');
+      void message.error(err instanceof Error ? err.message : '录入失败');
     } finally {
       setBusy(false);
     }
@@ -373,7 +373,7 @@ export function TeacherExam() {
           size="small"
           current={Math.min(stepCurrent, 4)}
           items={[
-            { title: '导入题目', description: `${exam.questionCount} 题` },
+            { title: '录入题目', description: `${exam.questionCount} 题` },
             { title: '发布考试', description: '学生开始作答' },
             { title: '批改与校准', description: `${exam.progress.submitted} 份已交卷` },
             { title: '成绩发布', description: exam.resultsPublished ? '已发布' : '待发布' },
@@ -427,7 +427,7 @@ export function TeacherExam() {
         >
           {showImport ? (
             <>
-              <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">请选择你的导入方式</p>
+              <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">请选择你的录入方式</p>
               <QuestionImportPanel
                 examId={exam.id}
                 hasQuestions={hasQuestions}
@@ -478,7 +478,7 @@ export function TeacherExam() {
             取消
           </Button>,
           <Button key="ok" type="primary" loading={busy} disabled={errorCount > 0 || !previewQuestions.length} onClick={confirmImport}>
-            {errorCount > 0 ? '请先修正文件中的错误' : hasQuestions ? '替换现有题目' : '确认导入'}
+            {errorCount > 0 ? '请先修正文件中的错误' : hasQuestions ? '替换现有题目' : '确认录入'}
           </Button>,
         ]}
       >

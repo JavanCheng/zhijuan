@@ -24,13 +24,13 @@
 │  ├─ 静态托管 dist/ + SPA 兜底（非 /api 全部回 index.html）        │
 │  ├─ routes/auth       管理员/教师/学生登录、退出、me、runtime      │
 │  ├─ routes/admin      教师账号：新增、编辑、启停、批量             │
-│  ├─ routes/teacher    考试、导入、题目、批改、发布                │
+│  ├─ routes/teacher    考试、录入、题目、批改、发布                │
 │  ├─ routes/classes    班级、学生名册、Excel/CSV 导入              │
 │  ├─ routes/analytics  学情看板、学生画像                          │
 │  ├─ routes/papers     试卷资产：版本、使用记录、从资产建考试       │
 │  ├─ routes/resources  教学资源：内置模板、上传、下载              │
 │  ├─ routes/media      题目图片读取（内容哈希文件名）              │
-│  ├─ routes/ai         教师 AI 配置、AI 导入                        │
+│  ├─ routes/ai         教师 AI 配置、AI 录入                        │
 │  └─ routes/student    取卷、草稿、提交、成绩                      │
 └───────┬───────────────────────┬────────────────────────────────┘
         │                       │
@@ -153,7 +153,7 @@
 
 ### 3.4 图片与媒体
 
-- Word 导出的图片由 mammoth 转成 `data:image/...`，导入接口在返回预览前统一外置为 `/api/media/<32位哈希>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。
+- Word 导出的图片由 mammoth 转成 `data:image/...`，录入接口在返回预览前统一外置为 `/api/media/<32位哈希>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。
 - `data/media/` 与 `data/app.db` 同级；文件名取内容哈希，同一张图跨试卷/版本只存一份。`GET /api/media/:name` 只接受哈希文件名，命中后返回 `immutable` 长缓存。
 - 题干、答案解析、大题材料中的 `<img>` 都走同一套外置逻辑；保存整卷、单题编辑时也会再次外置，兼容旧客户端直接提交 data URI。
 - 手动新增题目可上传图片，编辑题干支持粘贴截图；题目列表对大题/小题图片显示缩略图，点击可放大。
@@ -183,7 +183,7 @@
 
 - **版本不可变**：每次保存写入 `paper_versions`，不覆盖旧版本；考试使用记录固定到具体版本，保证“这份成绩用的是哪一版试卷”可追溯。
 - **考试是实例**：从试卷资产新建考试时复制一份题目，考试后续编辑/发布不会反向污染资产，资产后续修订也不会改变历史考试。
-- **自动沉淀**：Word 导入成功即自动创建或追加资产，教师不需要额外“另存为”；已有考试可在试卷库手动归档。
+- **自动沉淀**：Word 录入成功即自动创建或追加资产，教师不需要额外“另存为”；已有考试可在试卷库手动归档。
 - **资源与模板同源**：题目模板、名册模板、真实卷样例都登记为教学资源；下载统一走资源接口，页面只负责展示说明与明确的下载动作。
 
 ### 3.6 学情看板
@@ -231,10 +231,10 @@
 - **自定义地址**：不预置服务商，教师直接填写地址和模型；OpenAI 兼容协议同时覆盖 Ollama、vLLM、学校自建网关等。
 - **地址归一**：`baseUrl` 去掉末尾斜杠后，按协议补全 `/chat/completions`、`/responses`、`/v1/messages` 或 `/v1beta/models/<model>:generateContent`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
-- **消费者已接入**：AI 试卷导入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
+- **消费者已接入**：AI 试卷录入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
 - **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。
 
-### 3.8 AI 试卷导入
+### 3.8 AI 试卷录入
 
 ```text
 教师粘贴试卷文本 / 上传 .docx / .txt / .md
@@ -244,13 +244,13 @@
        → 首次输出不是合法 JSON 时，附上模型输出要求修正一次
   → parseAiPaperResponse：
        JSON 解析 → 题型/选项/答案/测试点校验 → HTML 清洗 → ImportResult
-  → 前端复用导入预览（错误阻断、警告提示）
+  → 前端复用录入预览（错误阻断、警告提示）
   → PUT /teacher/exams/:id/questions（原有确认入库路径）
 ```
 
 设计取舍：
 
-- **预览不写库**：模型只产出 `ImportResult`，确认后仍走 Word 导入的整卷替换接口，复用难度校验、阅卷锁定与试卷资产沉淀。
+- **预览不写库**：模型只产出 `ImportResult`，确认后仍走 Word 录入的整卷替换接口，复用难度校验、阅卷锁定与试卷资产沉淀。
 - **输出视为不可信**：先尝试严格 JSON（允许 Markdown 围栏和首尾说明），再逐题校验题型、选项、答案范围、填空空位与测试点分值；题干/解析/材料统一过 `sanitize`，非法结构记 error 阻断确认。
 - **只处理文本层**：`.docx` 只抽文字，扫描件/图片/PDF 不直接交给模型；文本上限 24,000 字，避免超出常见模型上下文。
 - **一次修复**：首次输出不是合法 JSON 时把原输出和修复要求追加到对话再请求一次；仍失败返回 422，不无限重试。
@@ -268,7 +268,7 @@
 | `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published, sections_json | 状态机 draft→published→closed；大题材料存 `sections_json` |
 | `exam_audiences` | exam_id (PK), type, class_ids_json | 发布范围快照：`school` 或 `classes`；没有记录表示旧版考试，对所有启用学生可见 |
 | `exam_participants` | exam_id, student_id (PK), class_id, class_name | 发布瞬间固定的应考名单，含当时的班级名，后续调班不影响本场 |
-| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | 答案与代码配置存 JSON；`needs_manual` 在导入/新增时算好 |
+| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | 答案与代码配置存 JSON；`needs_manual` 在录入/新增时算好 |
 | `test_cases` | question_id, seq, stdin, expected_stdout, score, visible | visible=1 学生可见 |
 | `submissions` | exam_id, student_id, status, auto_score, final_score, started_at, submitted_at, graded_at | `UNIQUE(exam_id, student_id)`；状态 in_progress / submitted / grading / graded / discarded |
 | `answers` | submission_id, question_id, raw_json, auto_score, auto_detail_json, final_score, comment | `UNIQUE(submission_id, question_id)` |
@@ -324,7 +324,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 
 - 大题存在 `exams.sections_json`，题目只用 `questions.section_index` 引用；材料（含图片、表格）由组内小题共用，学生端与批改台只渲染一次。
 - `AnswerSpec` 的可选字段承载真实卷的判分规则：`choice.missedDeduct`（多选漏选扣分）、`fill.blankScores`（逐空分值）、`fill.manualBlanks`（言之有理 → 人工）。
-- `questions.needs_manual` 在导入时算好（简答、无测试点的代码题、含人工空的填空），供批改列表统计「待人工复核」。
+- `questions.needs_manual` 在录入时算好（简答、无测试点的代码题、含人工空的填空），供批改列表统计「待人工复核」。
 
 ### 5.4 代码题
 
@@ -343,7 +343,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 - 数据获取用 `fetch` 封装（`src/api.ts`），页面自行管理状态，未引入额外状态库。
 - 管理员端：与教师端共用 `WorkspaceShell`，通过 `admin` 分支切换导航（工作台 / 教师账号）、角色色与账户菜单（无修改密码项）。
 - 教师端：考试管理、试卷库、学情看板、班级管理、教学资源、AI 设置六个一级入口；考试 → 批改列表 → 单份批改的层级导航，学生画像以抽屉呈现。
-- 考试详情：题目录入先选场景（标准试卷 / 题目答案分开 / AI 智能导入 / 手动新增），只展开对应表单；Word 与 AI 共用同一预览/确认弹窗，AI 未配置模型时直接引导到 AI 设置。
+- 考试详情：题目录入先选场景（标准试卷 / 题目答案分开 / AI 智能录入 / 手动新增），只展开对应表单；Word 与 AI 共用同一预览/确认弹窗，AI 未配置模型时直接引导到 AI 设置。
 - 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除；模板统一从教学资源获取。
 - 试卷库：资产列表 + 详情抽屉，维护版本、标签、使用记录；从资产新建未发布考试；使用 `TeacherPaperPreview` 预览任意版本内容。
 - 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
@@ -368,7 +368,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | 超时后仍提交 | 提交校验 `end_at`（留 60 秒容差）；「开始时间 + 时长」由前端倒计时约束，服务端不强制 |
 | 重复提交 | 提交接口幂等：非 `in_progress` 直接返回已提交状态 |
 | 草稿丢失 | 前端 900ms 防抖自动保存 + 离开页面二次确认 |
-| 重新导入覆盖成绩 | 已存在提交时拒绝重新导入 / 删题 / 改题型相关字段 |
+| 重新录入覆盖成绩 | 已存在提交时拒绝重新录入 / 删题 / 改题型相关字段 |
 | 未录入学生登录 | 学生登录仅按 `student_no + name` 查 `role='student'` 且 `is_active=1`，无自助注册 |
 | 教师账号来源 | 教师不能自行注册，只能由管理员新增；手机号唯一，停用即无法登录 |
 | 学生冒用身份 | 当前为课堂信任模式，姓名+学号可被同学知晓；公网部署需加密码 / 验证码 / SSO |
@@ -391,7 +391,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | Docker 沙箱 | 实现 `CodeRunner` 接口，替换 `server/runner/run.ts` 的调用处 |
 | C++ / Java | runner 增加编译步骤与镜像；`CodeSpec.languages` 已支持多语言 |
 | AI 辅助评分 | worker 中对 `short` 题调用 `callTeacherModel` 产出 `suggestedScore`，教师确认后才写 `final_score` |
-| AI 导入增强 | 接入 PDF 文本抽取 / OCR / 多模态模型，处理扫描件与题目图片；在现有 `ImportResult` 管线上扩展 |
+| AI 录入增强 | 接入 PDF 文本抽取 / OCR / 多模态模型，处理扫描件与题目图片；在现有 `ImportResult` 管线上扩展 |
 | 题库 / 组卷 | 在 `paper_versions.content_json` 之上增加知识点/能力标签，或把题目拆成独立题库表再组卷 |
 | Excel 导出 | 看板已提供 CSV；新增 xlsx 可复用 `/teacher/analytics` 的学生行数据 |
 | 资源权限 | 当前教学资源为教师共享；如需教研组隔离，在 `teaching_resources` 增加 owner/role 过滤 |

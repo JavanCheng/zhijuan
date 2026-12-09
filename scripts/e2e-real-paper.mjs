@@ -1,4 +1,4 @@
-// 端到端校验：真实试卷 + 参考答案 → 导入 → 发布 → 学生作答 → 自动判分
+// 端到端校验：真实试卷 + 参考答案 → 录入 → 发布 → 学生作答 → 自动判分
 // 用临时 DATA_DIR，不碰 data/app.db
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -77,7 +77,7 @@ async function call(method, url, body, isForm = false) {
 
 try {
   await waitReady();
-  console.log('\n▶ 导入解析（HTTP 上传两份 docx）');
+  console.log('\n▶ 录入解析（HTTP 上传两份 docx）');
   const teacher = await ensureDemoTeacher(ROOT_BASE);
   await call('POST', '/auth/teacher/login', { username: teacher.phone, password: teacher.password });
   const exam = await call('POST', '/teacher/exams', { title: '川沙中学信息技术综合练习卷(1)', durationMin: 60 });
@@ -115,7 +115,7 @@ try {
 
   console.log('\n▶ 试卷资产');
   const paperList = await call('GET', '/teacher/papers');
-  check('导入自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
+  check('录入自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
   const paperId = paperList.papers[0]?.id;
   check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
   const asset = await call('GET', `/teacher/papers/${paperId}`);

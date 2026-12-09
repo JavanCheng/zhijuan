@@ -1,4 +1,4 @@
-// AI 试卷导入：把任意排版的试卷文本交给教师自己配置的模型，整理成与 Word 导入相同的
+// AI 试卷录入：把任意排版的试卷文本交给教师自己配置的模型，整理成与 Word 录入相同的
 // ImportResult。模型输出一律视为不可信输入：先解析 JSON，再逐题校验、清洗 HTML，
 // 最后由教师在前端预览确认，确认后仍走原有的 PUT /questions 入库。
 import mammoth from 'mammoth';
@@ -44,7 +44,7 @@ const ENGLISH_TYPES: Record<string, QuestionType> = {
   program: 'code',
 };
 
-const SYSTEM_PROMPT = `你是「智卷」在线测评系统的试卷结构化助手。把用户提供的试卷文本整理成可导入的题目 JSON。
+const SYSTEM_PROMPT = `你是「智卷」在线测评系统的试卷结构化助手。把用户提供的试卷文本整理成可录入的题目 JSON。
 只输出一个 JSON 对象，不要 Markdown 代码围栏、不要解释、不要注释。
 
 输出结构：
@@ -277,7 +277,7 @@ function convertQuestion(value: unknown, index: number, sectionCount: number): P
   let type = normalizeType(raw.type, options, raw.answer);
   if (!type) {
     type = 'fill';
-    issues.push({ level: 'error', message: '无法识别题型，请手动检查或改用 Word 导入' });
+    issues.push({ level: 'error', message: '无法识别题型，请手动检查或改用 Word 录入' });
   }
 
   let score = asNumber(raw.score);
@@ -308,7 +308,7 @@ function convertQuestion(value: unknown, index: number, sectionCount: number): P
     const keys = parseKeys(raw.answer ?? raw.answers ?? raw.correctAnswer);
     if (options.length < 2) issues.push({ level: 'error', message: '选择题选项少于 2 个' });
     if (!keys.length) {
-      issues.push({ level: 'warn', message: '缺少参考答案，导入后请在题目编辑中补全' });
+      issues.push({ level: 'warn', message: '缺少参考答案，录入后请在题目编辑中补全' });
     } else {
       const valid = keys.every((key) => options.some((option) => option.key === key));
       if (!valid) issues.push({ level: 'warn', message: `参考答案 ${keys.join(',')} 不在选项中，请核对` });
@@ -435,7 +435,7 @@ function parseJsonLoose(raw: string): unknown {
   throw new AiPaperFormatError('模型返回的不是合法 JSON');
 }
 
-/** 将模型返回的 JSON 文本校验并转换为导入预览数据；格式错误时抛 AiPaperFormatError。 */
+/** 将模型返回的 JSON 文本校验并转换为录入预览数据；格式错误时抛 AiPaperFormatError。 */
 export function parseAiPaperResponse(raw: string): ImportResult {
   let parsed: unknown;
   try {
@@ -496,7 +496,7 @@ export async function generateAiPaper(teacherId: number, text: string): Promise<
   let model = 'unknown';
   try {
     const config = resolveAiConfig(teacherId);
-    if (!config) throw new HttpError(400, '请先在「AI 设置」中配置模型服务，再使用 AI 导入');
+    if (!config) throw new HttpError(400, '请先在「AI 设置」中配置模型服务，再使用 AI 录入');
     model = config.model;
   } catch (error) {
     throw mapAiError(error);
@@ -554,7 +554,7 @@ export async function extractAiPaperText(buffer: Buffer, filename: string): Prom
   } else if (ext === 'txt' || ext === 'md') {
     text = buffer.toString('utf8');
   } else {
-    throw new HttpError(400, 'AI 导入支持 .docx、.txt、.md，或直接粘贴试卷文本');
+    throw new HttpError(400, 'AI 录入支持 .docx、.txt、.md，或直接粘贴试卷文本');
   }
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
 }

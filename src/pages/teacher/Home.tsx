@@ -37,7 +37,7 @@ function matchesFilter(exam: ExamCard, filter: Filter) {
 
 function nextAction(exam: ExamCard) {
   const detail = `/teacher/exam/${exam.id}`;
-  if (exam.status === 'draft') return { label: exam.questionCount ? '检查并发布' : '导入题目', to: detail };
+  if (exam.status === 'draft') return { label: exam.questionCount ? '检查并发布' : '录入题目', to: detail };
   if (exam.resultsPublished) return { label: '查看本场学情', to: `/teacher/analytics?examId=${exam.id}` };
   if (exam.progress.failed) return { label: '处理评分异常', to: `${detail}/grading?queue=failed` };
   if (exam.reviewCount) return { label: '继续批改', to: `${detail}/grading` };
@@ -154,7 +154,7 @@ export function TeacherHome() {
         <EmptyState title="考试列表暂不可用" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : exams === null ? <Skeleton active paragraph={{ rows: 6 }} /> : exams.length === 0 ? (
         <Card><EmptyState icon={<FileTextOutlined />} title="还没有考试"
-          description="创建考试后导入 Word 试卷，再选择发放范围。"
+          description="创建考试后录入 Word 试卷，再选择发放范围。"
           action={<Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=exam')}>在资源中心查看模板</Button>} /></Card>
       ) : visible.length === 0 ? (
         <Card><EmptyState title="没有匹配的考试" description="试试其他标题或考试状态。"
@@ -194,7 +194,7 @@ export function TeacherHome() {
           })}
         </div>
       )}
-      <Modal open={creating} width={610} title="新建考试" okText="保存并导入试卷" cancelText="取消"
+      <Modal open={creating} width={610} title="新建考试" okText="保存并录入题目" cancelText="取消"
         confirmLoading={pending} onOk={createExam} onCancel={() => { if (!pending) setCreating(false); }}
         mask={{ closable: !pending }} keyboard={!pending} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ durationMin: 60 }} requiredMark={false} disabled={pending} className="exam-create-form">

@@ -875,7 +875,7 @@ export function TeacherAnalytics() {
         <EmptyState
           icon={<BarChartOutlined />}
           title="还没有可分析的考试"
-          description="先创建一场考试、导入题目并发布，学生提交后即可在学情看板查看班级与学生维度的图表。"
+          description="先创建一场考试、录入题目并发布，学生提交后即可在学情看板查看班级与学生维度的图表。"
           action={
             <Button type="primary" onClick={() => navigate('/teacher')}>
               去考试管理

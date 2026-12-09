@@ -1,4 +1,4 @@
-// 视觉校验：真实试卷导入后的教师端/学生端页面截图
+// 视觉校验：真实试卷录入后的教师端/学生端页面截图
 // 用临时 DATA_DIR + 端口 8799，不碰 data/app.db；截图输出到 shots/real-paper/
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -77,13 +77,13 @@ let browser = null;
 try {
   await waitReady();
   console.log('▶ 造数据');
-  // ── 造数据：导入真实卷 → 发布 → 学生作答 ──
+  // ── 造数据：录入真实卷 → 发布 → 学生作答 ──
   const teacher = await ensureDemoTeacher(BASE);
   await api('POST', '/auth/teacher/login', { username: teacher.phone, password: teacher.password });
   const teacherCookie = cookie;
   const exam = await api('POST', '/teacher/exams', { title: '川沙中学信息技术综合练习卷(1)', durationMin: 60 });
-  // 单独一场空考试，用来演示「两份 docx 导入预览」（有提交记录后上传会锁定）
-  const previewExam = await api('POST', '/teacher/exams', { title: '导入预览（真实试卷 + 参考答案）', durationMin: 60 });
+  // 单独一场空考试，用来演示「两份 docx 录入预览」（有提交记录后上传会锁定）
+  const previewExam = await api('POST', '/teacher/exams', { title: '录入预览（真实试卷 + 参考答案）', durationMin: 60 });
 
   const form = new FormData();
   form.append('file', new Blob([fs.readFileSync(PAPER)]), path.basename(PAPER));

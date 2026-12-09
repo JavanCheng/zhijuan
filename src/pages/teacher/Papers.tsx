@@ -440,7 +440,7 @@ export function TeacherPapers() {
             description={
               data.papers.length
                 ? '试试其他状态或关键词。'
-                : '在考试页导入 Word 后，系统会自动把这份试卷沉淀为资产；也可以把已有考试归档进来。'
+                : '在考试页录入 Word 后，系统会自动把这份试卷沉淀为资产；也可以把已有考试归档进来。'
             }
             action={
               <>
@@ -629,7 +629,7 @@ export function TeacherPapers() {
         destroyOnHidden
       >
         <div className="mb-4 text-[12px] leading-6 text-ui-secondary">
-          每一场导入过题目的考试都已经自动沉淀。这里可以补充归档：选择一场考试，系统会按题号保存为试卷版本并记录使用关系。
+          每一场录入过题目的考试都已经自动沉淀。这里可以补充归档：选择一场考试，系统会按题号保存为试卷版本并记录使用关系。
         </div>
         <Form form={archiveForm} layout="vertical" requiredMark={false}>
           <Form.Item label="来源考试" name="examId" rules={[{ required: true, message: '请选择考试' }]}>
