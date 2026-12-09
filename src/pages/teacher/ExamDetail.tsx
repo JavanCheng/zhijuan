@@ -457,78 +457,79 @@ export function TeacherExam() {
       />
 
 
-      <Card className="exam-steps-card mb-6" styles={{ body: { padding: '20px 24px' } }}>
-        <Steps
-          size="small"
-          current={Math.min(stepCurrent, 4)}
-          items={[
-            { title: '录入题目', description: `${exam.questionCount} 题` },
-            { title: '发布考试', description: '学生开始作答' },
-            { title: '批改与校准', description: `${exam.progress.submitted} 份已交卷` },
-            { title: '成绩发布', description: exam.resultsPublished ? '已发布' : '待发布' },
-          ]}
-        />
-      </Card>
-
-      {locked ? (
-        <Alert
-          className="mb-5"
-          type="info"
-          showIcon
-          title="已有学生提交，题目与分值已锁定。"
-        />
-      ) : (
-        <Card
-          className="question-entry-card mb-6"
-          title={hasQuestions ? '题目录入' : '开始录入题目'}
-          extra={hasQuestions ? (
-            <Button size="small" onClick={() => setImportExpanded((value) => !value)}>
-              {importExpanded ? '收起' : '添加或替换题目'}
-            </Button>
-          ) : null}
-          styles={showImport ? undefined : { body: { display: 'none' } }}
-        >
-          {showImport ? (
-            <>
-              <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">请选择你的录入方式</p>
-              <QuestionImportPanel
-                examId={exam.id}
-                hasQuestions={hasQuestions}
-                aiConfig={aiConfig}
-                aiConfigLoaded={aiConfigLoaded}
-                resetKey={importReset}
-                onPreview={(result) => { setImportResult(result); setImportOpen(true); setExpandedPreview(new Set()); }}
-                onManual={() => setCreatingQuestion(true)}
-                onAiSettings={() => navigate('/teacher/ai')}
-              />
-            </>
-          ) : null}
-        </Card>
-      )}
-
-      {hasQuestions ? (
-        <Card
-          className="question-list-card"
-          title="题目列表"
-          extra={
-            <Space size={8} wrap>
-              {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
-              <Pill>{exam.questions.length} 题</Pill>
-              <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
-            </Space>
-          }
-          styles={{ body: { padding: 0 } }}
-        >
-          <Table
-            rowKey="id"
-            size="middle"
-            columns={columns}
-            dataSource={exam.questions}
-            pagination={false}
-            scroll={{ x: exam.sections.length ? 1070 : 980 }}
+      <div className="grid gap-8">
+        <Card styles={{ body: { padding: '20px 24px' } }}>
+          <Steps
+            size="small"
+            current={Math.min(stepCurrent, 4)}
+            items={[
+              { title: '录入题目', description: `${exam.questionCount} 题` },
+              { title: '发布考试', description: '学生开始作答' },
+              { title: '批改与校准', description: `${exam.progress.submitted} 份已交卷` },
+              { title: '成绩发布', description: exam.resultsPublished ? '已发布' : '待发布' },
+            ]}
           />
         </Card>
-      ) : null}
+
+        {locked ? (
+          <Alert
+            type="info"
+            showIcon
+            title="已有学生提交，题目与分值已锁定。"
+          />
+        ) : (
+          <Card
+            className="question-entry-card"
+            title={hasQuestions ? '题目录入' : '开始录入题目'}
+            extra={hasQuestions ? (
+              <Button size="small" onClick={() => setImportExpanded((value) => !value)}>
+                {importExpanded ? '收起' : '添加或替换题目'}
+              </Button>
+            ) : null}
+            styles={showImport ? undefined : { body: { display: 'none' } }}
+          >
+            {showImport ? (
+              <>
+                <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">请选择你的录入方式</p>
+                <QuestionImportPanel
+                  examId={exam.id}
+                  hasQuestions={hasQuestions}
+                  aiConfig={aiConfig}
+                  aiConfigLoaded={aiConfigLoaded}
+                  resetKey={importReset}
+                  onPreview={(result) => { setImportResult(result); setImportOpen(true); setExpandedPreview(new Set()); }}
+                  onManual={() => setCreatingQuestion(true)}
+                  onAiSettings={() => navigate('/teacher/ai')}
+                />
+              </>
+            ) : null}
+          </Card>
+        )}
+
+        {hasQuestions ? (
+          <Card
+            className="question-list-card"
+            title="题目列表"
+            extra={
+              <Space size={8} wrap>
+                {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
+                <Pill>{exam.questions.length} 题</Pill>
+                <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
+              </Space>
+            }
+            styles={{ body: { padding: 0 } }}
+          >
+            <Table
+              rowKey="id"
+              size="middle"
+              columns={columns}
+              dataSource={exam.questions}
+              pagination={false}
+              scroll={{ x: exam.sections.length ? 1070 : 980 }}
+            />
+          </Card>
+        ) : null}
+      </div>
 
       <Modal
         open={importOpen}
