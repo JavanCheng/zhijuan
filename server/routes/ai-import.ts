@@ -19,7 +19,7 @@ export async function aiImportRoutes(app: FastifyInstance): Promise<void> {
     if (submitted > 0) throw new HttpError(400, '已有学生提交，不能重新录入题目');
 
     let text = '';
-    let source = '粘贴文本';
+    let source = '文本内容';
     if (req.isMultipart()) {
       const part = await req.file();
       if (!part) throw new HttpError(400, '请上传试卷文件');
@@ -31,7 +31,7 @@ export async function aiImportRoutes(app: FastifyInstance): Promise<void> {
       text = await extractAiPaperText(buffer, part.filename);
     } else {
       const parsed = bodySchema.safeParse(req.body);
-      if (!parsed.success) throw new HttpError(400, '请粘贴试卷文本');
+      if (!parsed.success) throw new HttpError(400, '请提供试卷文本');
       text = parsed.data.text;
     }
 

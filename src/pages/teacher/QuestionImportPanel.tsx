@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, App as AntApp, Button, Input, Segmented, Spin, Upload } from 'antd';
+import { Alert, App as AntApp, Button, Spin, Upload } from 'antd';
 import type { UploadProps } from 'antd';
 import {
   CopyOutlined,
@@ -28,10 +28,10 @@ function SelectedFile({ file, onRemove }: { file: File; onRemove: () => void }) 
   );
 }
 
-const MODES: Array<{ value: ImportMode; title: string; description: string; icon: ReactNode }> = [
+const MODES: Array<{ value: ImportMode; title: string; description: string; icon: ReactNode; recommended?: boolean }> = [
   { value: 'standard', title: '标准试卷', description: '题目和答案在同一份 Word', icon: <FileWordOutlined /> },
   { value: 'split', title: '题目、答案分开', description: '两份 Word，分别上传', icon: <CopyOutlined /> },
-  { value: 'ai', title: 'AI 智能录入', description: '粘贴文本或上传文件', icon: <RobotOutlined /> },
+  { value: 'ai', title: 'AI 智能录入', description: '上传文件，AI 自动整理', icon: <RobotOutlined />, recommended: true },
 ];
 
 export function QuestionImportPanel({
@@ -57,8 +57,6 @@ export function QuestionImportPanel({
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [files, setFiles] = useState<Partial<Record<'paper' | 'answer', File>>>({});
   const [importing, setImporting] = useState(false);
-  const [aiMode, setAiMode] = useState<'text' | 'file'>('text');
-  const [aiText, setAiText] = useState('');
   const [aiFile, setAiFile] = useState<File | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -66,8 +64,6 @@ export function QuestionImportPanel({
   useEffect(() => {
     setMode(null);
     setFiles({});
-    setAiMode('text');
-    setAiText('');
     setAiFile(null);
     setAiError('');
   }, [resetKey]);
@@ -149,22 +145,16 @@ export function QuestionImportPanel({
       void message.warning('请先在「AI 设置」中配置模型服务');
       return;
     }
-    if (aiMode === 'file' ? !aiFile : !aiText.trim()) {
-      void message.warning(aiMode === 'file' ? '请上传试卷文件' : '请粘贴试卷文本');
+    if (!aiFile) {
+      void message.warning('请上传试卷文件');
       return;
     }
     setAiLoading(true);
     setAiError('');
     try {
-      let result: ImportResult;
-      if (aiMode === 'file' && aiFile) {
-        const form = new FormData();
-        form.append('file', aiFile);
-        result = await api<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { method: 'POST', body: form });
-      } else {
-        result = await post<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { text: aiText.trim() });
-      }
-      onPreview(result);
+      const form = new FormData();
+      form.append('file', aiFile);
+      onPreview(await api<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { method: 'POST', body: form }));
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
     } finally {
@@ -179,10 +169,11 @@ export function QuestionImportPanel({
           <button
             key={item.value}
             type="button"
-            className="question-import-mode"
+            className={`question-import-mode${item.recommended ? ' is-recommended' : ''}`}
             aria-pressed={mode === item.value}
             onClick={() => { setMode(item.value); setAiError(''); }}
           >
+            {item.recommended ? <span className="question-import-mode-badge">推荐</span> : null}
             <span className="question-import-mode-icon" aria-hidden>{item.icon}</span>
             <span className="min-w-0">
               <span className="block text-[13px] font-semibold">{item.title}</span>
@@ -268,39 +259,21 @@ export function QuestionImportPanel({
                   <span className="[overflow-wrap:anywhere]">{aiConfig.model}</span>
                   <Button type="link" size="small" className="!px-0" onClick={onAiSettings}>更换</Button>
                 </div>
-                <Segmented
-                  className="mt-4"
-                  value={aiMode}
-                  onChange={(value) => { setAiMode(value as 'text' | 'file'); setAiError(''); }}
-                  options={[{ value: 'text', label: '粘贴文本' }, { value: 'file', label: '上传文件' }]}
-                />
-                {aiMode === 'text' ? (
-                  <Input.TextArea
-                    className="mt-3"
-                    rows={5}
-                    value={aiText}
-                    maxLength={24_000}
-                    disabled={aiLoading}
-                    onChange={(event) => { setAiText(event.target.value); setAiError(''); }}
-                    placeholder={'粘贴试卷文本，例如：\n1. 下列说法正确的是（ ）（2分）\nA. …  B. …\n答案：B'}
-                  />
-                ) : (
-                  <div className="question-import-drop-item mt-3">
-                    <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
-                      <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                      <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
-                      <p className="ant-upload-hint">.docx / .txt / .md，单文件 ≤ 20MB</p>
-                    </Upload.Dragger>
-                    {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
-                  </div>
-                )}
+                <div className="question-import-drop-item mt-3">
+                  <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
+                    <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                    <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
+                    <p className="ant-upload-hint">不限排版 · .docx / .txt / .md · 单文件 ≤ 20MB</p>
+                  </Upload.Dragger>
+                  {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
+                </div>
                 {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <Button
                     type="primary"
                     icon={<ThunderboltOutlined />}
                     loading={aiLoading}
-                    disabled={aiMode === 'file' ? !aiFile : !aiText.trim()}
+                    disabled={!aiFile}
                     onClick={() => void runAiImport()}
                   >
                     AI 解析并预览

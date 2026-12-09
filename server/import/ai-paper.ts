@@ -45,6 +45,7 @@ const ENGLISH_TYPES: Record<string, QuestionType> = {
 };
 
 const SYSTEM_PROMPT = `你是「智卷」在线测评系统的试卷结构化助手。把用户提供的试卷文本整理成可录入的题目 JSON。
+试卷可能使用任意排版，不要求固定模板或标题格式；请按语义识别题目、选项、答案、分值与大题。
 只输出一个 JSON 对象，不要 Markdown 代码围栏、不要解释、不要注释。
 
 输出结构：
@@ -554,7 +555,7 @@ export async function extractAiPaperText(buffer: Buffer, filename: string): Prom
   } else if (ext === 'txt' || ext === 'md') {
     text = buffer.toString('utf8');
   } else {
-    throw new HttpError(400, 'AI 录入支持 .docx、.txt、.md，或直接粘贴试卷文本');
+    throw new HttpError(400, 'AI 录入支持 .docx、.txt、.md');
   }
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
 }

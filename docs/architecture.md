@@ -237,7 +237,7 @@
 ### 3.8 AI 试卷录入
 
 ```text
-教师粘贴试卷文本 / 上传 .docx / .txt / .md
+教师上传 .docx / .txt / .md 试卷文件
   → POST /teacher/exams/:id/ai-import
   → 提取纯文本（.docx 用 mammoth.extractRawText，其余按 UTF-8）
   → callTeacherModel(system prompt + 数据围栏内的试卷文本)
