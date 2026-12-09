@@ -5,6 +5,7 @@ import {
   CopyOutlined,
   FileWordOutlined,
   DownloadOutlined,
+  FireFilled,
   FormOutlined,
   InboxOutlined,
   PaperClipOutlined,
@@ -127,8 +128,8 @@ export function QuestionImportPanel({
           void message.warning('AI 录入支持 .docx、.txt、.md');
           return Upload.LIST_IGNORE;
         }
-        if (next.size > 20 * 1024 * 1024) {
-          void message.warning('文件不能超过 20MB');
+        if (next.size > 50 * 1024 * 1024) {
+          void message.warning('文件不能超过 50MB');
           return Upload.LIST_IGNORE;
         }
         setAiFile(next);
@@ -173,10 +174,17 @@ export function QuestionImportPanel({
             aria-pressed={mode === item.value}
             onClick={() => { setMode(item.value); setAiError(''); }}
           >
-            {item.recommended ? <span className="question-import-mode-badge">推荐</span> : null}
             <span className="question-import-mode-icon" aria-hidden>{item.icon}</span>
             <span className="min-w-0">
-              <span className="block text-[13px] font-semibold">{item.title}</span>
+              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span className="block text-[13px] font-semibold">{item.title}</span>
+                {item.recommended ? (
+                  <span className="question-import-mode-badge">
+                    <FireFilled aria-hidden />
+                    热门推荐
+                  </span>
+                ) : null}
+              </span>
               <span className="mt-1 block text-[11.5px] leading-5 text-ui-secondary">{item.description}</span>
             </span>
           </button>
@@ -263,7 +271,7 @@ export function QuestionImportPanel({
                   <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
                     <p className="ant-upload-drag-icon"><InboxOutlined /></p>
                     <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
-                    <p className="ant-upload-hint">不限排版 · .docx / .txt / .md · 单文件 ≤ 20MB</p>
+                    <p className="ant-upload-hint">不限排版 · .docx / .txt / .md · 单文件 ≤ 50MB</p>
                   </Upload.Dragger>
                   {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
                 </div>

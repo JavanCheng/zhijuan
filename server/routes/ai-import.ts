@@ -26,7 +26,7 @@ export async function aiImportRoutes(app: FastifyInstance): Promise<void> {
       if (!part.filename) throw new HttpError(400, '文件名不能为空');
       const buffer = await part.toBuffer();
       if (!buffer.length) throw new HttpError(400, '文件为空');
-      if (buffer.length > 20 * 1024 * 1024) throw new HttpError(413, '文件不能超过 20MB');
+      if (buffer.length > 50 * 1024 * 1024) throw new HttpError(413, '文件不能超过 50MB');
       source = part.filename;
       text = await extractAiPaperText(buffer, part.filename);
     } else {

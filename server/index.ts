@@ -32,11 +32,11 @@ const DIST = path.join(ROOT, 'dist');
 
 const app = Fastify({
   logger: false,
-  bodyLimit: 25 * 1024 * 1024,
+  bodyLimit: 55 * 1024 * 1024,
 });
 
 await app.register(cookie, { secret: cookieSecret() });
-await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 2 } });
+await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 2 } });
 
 app.setErrorHandler((error, _req, reply) => {
   if (error instanceof HttpError) {

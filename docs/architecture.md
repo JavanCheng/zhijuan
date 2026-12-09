@@ -295,7 +295,7 @@
 - 删除教师前检查考试数与试卷资产数：任一大于 0 就拒绝（提示改用停用），不会级联删除成绩；删除时只解除教学资源的上传者关联。
 - 应考范围：发布时写 `exam_audiences` + `exam_participants`；学生列表、取卷、提交都通过 `hasAudienceAccess` / `studentCanAccess` 校验。没有 `exam_audiences` 的历史考试视为对全部启用学生开放。
 - 评分「待复核」口径集中在 `server/exam-lifecycle.ts` 的 `reviewRequired`，批改列表、进度统计、发布门槛共用，避免各处 SQL 漂移。
-- 上传上限：请求体 25MB、multipart 单文件 20MB / 最多 2 个文件；名册 10MB，单题图片 10MB，教学资源单文件 20MB。超过上限由 Fastify 或路由返回 413 / 400。
+- 上传上限：请求体 55MB、multipart 单文件 50MB / 最多 2 个文件；AI 试卷 50MB，标准试卷与教学资源单文件 20MB，名册 10MB，单题图片 10MB。超过上限由 Fastify 或路由返回 413 / 400。
 - AI 配置：`teacher_ai_configs` 每位教师一行，Key 为 AES-256-GCM 密文 + 末四位提示；加密密钥由 `data/.secret` 派生，换机或删除该文件后旧 Key 无法解密。
 
 ---
@@ -378,7 +378,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | 代码滥用资源 | 超时（200–15000ms）、输出上限 256KB、临时目录、Python `-I`；**无容器 / 网络 / 内存隔离，且继承服务环境变量**，仅限可信内网 |
 | AI Key 泄露 | AES-256-GCM 加密存储，接口只返回末四位；加密根密钥在 `data/.secret`，管理员无读取接口 |
 | AI 输出不可信 | 强制 JSON + 逐题校验 + HTML 清洗；预览确认后才入库；提示词要求忽略文本内指令，但模型仍可能出错，必须人工核对 |
-| 上传体积 | 请求体 25MB、multipart 单文件 20MB / 2 个；名册 10MB、图片 10MB、资源 20MB |
+| 上传体积 | 请求体 55MB、multipart 单文件 50MB / 2 个；AI 试卷 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB |
 | 会话 | HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天） |
 
 ---

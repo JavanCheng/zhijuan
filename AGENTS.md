@@ -169,7 +169,7 @@ runtime/                内置 Python（gitignored，可选）
 - **先构建再跑 UI 脚本**：`server/index.ts` 只托管 `dist/`；除 `ui-design-check.mjs`（走 Vite）外，浏览器脚本都需要先 `pnpm build`。未构建时访问 8787 会看到「前端尚未构建」。
 - **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
 - **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
-- **上传上限**：请求体 25MB、multipart 单文件 20MB / 2 个文件；名册 10MB、图片 10MB、资源 20MB。改上限时同步路由与文档。
+- **上传上限**：请求体 55MB、multipart 单文件 50MB / 2 个文件；AI 试卷 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB。改上限时同步路由与文档。
 - **考试状态机**：`draft → published → closed`；只有 draft 可改题 / 删题 / 重新录入；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
 - **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
