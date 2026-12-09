@@ -50,8 +50,6 @@
 }
 .ant-tooltip { pointer-events: none; }
 .ant-tooltip .ant-tooltip-container { box-shadow: none; }
-.theme-control-entry.ant-btn { position: fixed; inset-block-start: 12px; inset-inline-end: 12px; z-index: 20; background: var(--ui-surface-default); border-color: var(--ui-border-strong); }
-.theme-control-entry.ant-btn:not(:disabled):hover { background: var(--ui-background-muted); }
 .ant-avatar.shell-avatar { font-size: 13px; background: var(--ui-background-muted); color: var(--ui-content-primary); }
 .ui-content-skeleton { min-width: 0; }
 

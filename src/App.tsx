@@ -249,68 +249,65 @@ function StudentShell() {
 }
 
 export function App() {
-  const { pathname } = useLocation();
-  const login = pathname === '/login' || pathname.endsWith('/login');
   return (
     <>
-      {login ? <ThemeControl className="theme-control-entry" /> : null}
-    <Routes>
-      <Route path="/" element={<Landing />} />
-      <Route path="/login" element={<LoginChooser />} />
-      <Route path="/admin/login" element={<AdminLogin />} />
-      <Route path="/teacher/login" element={<TeacherLogin />} />
-      <Route path="/student/login" element={<StudentLogin />} />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<LoginChooser />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/teacher/login" element={<TeacherLogin />} />
+        <Route path="/student/login" element={<StudentLogin />} />
 
-      <Route
-        path="/admin"
-        element={
-          <RequireRole role="admin">
-            <AdminShell />
-          </RequireRole>
-        }
-      >
-        <Route index element={<AdminWorkbenchPage />} />
-        <Route path="teachers" element={<AdminTeachers />} />
-      </Route>
+        <Route
+          path="/admin"
+          element={
+            <RequireRole role="admin">
+              <AdminShell />
+            </RequireRole>
+          }
+        >
+          <Route index element={<AdminWorkbenchPage />} />
+          <Route path="teachers" element={<AdminTeachers />} />
+        </Route>
 
-      <Route
-        path="/teacher"
-        element={
-          <RequireRole role="teacher">
-            <TeacherShell />
-          </RequireRole>
-        }
-      >
-        <Route index element={<TeacherHome />} />
-        <Route path="analytics" element={
-          <Suspense fallback={<RouteLoading />}>
-            <TeacherAnalytics />
-          </Suspense>
-        } />
-        <Route path="classes" element={<TeacherClasses />} />
-        <Route path="papers" element={<TeacherPapers />} />
-        <Route path="resources" element={<TeacherResources />} />
-        <Route path="ai" element={<TeacherAiSettings />} />
-        <Route path="exam/:id" element={<TeacherExam />} />
-        <Route path="exam/:id/grading" element={<TeacherGrading />} />
-        <Route path="submission/:id" element={<TeacherSubmission />} />
-      </Route>
+        <Route
+          path="/teacher"
+          element={
+            <RequireRole role="teacher">
+              <TeacherShell />
+            </RequireRole>
+          }
+        >
+          <Route index element={<TeacherHome />} />
+          <Route path="analytics" element={
+            <Suspense fallback={<RouteLoading />}>
+              <TeacherAnalytics />
+            </Suspense>
+          } />
+          <Route path="classes" element={<TeacherClasses />} />
+          <Route path="papers" element={<TeacherPapers />} />
+          <Route path="resources" element={<TeacherResources />} />
+          <Route path="ai" element={<TeacherAiSettings />} />
+          <Route path="exam/:id" element={<TeacherExam />} />
+          <Route path="exam/:id/grading" element={<TeacherGrading />} />
+          <Route path="submission/:id" element={<TeacherSubmission />} />
+        </Route>
 
-      <Route
-        path="/student"
-        element={
-          <RequireRole role="student">
-            <StudentShell />
-          </RequireRole>
-        }
-      >
-        <Route index element={<StudentHome />} />
-        <Route path="exam/:id" element={<StudentExam />} />
-        <Route path="result/:id" element={<StudentResult />} />
-      </Route>
+        <Route
+          path="/student"
+          element={
+            <RequireRole role="student">
+              <StudentShell />
+            </RequireRole>
+          }
+        >
+          <Route index element={<StudentHome />} />
+          <Route path="exam/:id" element={<StudentExam />} />
+          <Route path="result/:id" element={<StudentResult />} />
+        </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   );
 }
