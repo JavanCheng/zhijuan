@@ -31,11 +31,12 @@ function SelectedFile({ file, onRemove }: { file: File; onRemove: () => void }) 
 const MODES: Array<{ value: ImportMode; title: string; description: string; icon: ReactNode }> = [
   { value: 'standard', title: '标准试卷', description: '题目和答案在同一份 Word', icon: <FileWordOutlined /> },
   { value: 'split', title: '题目、答案分开', description: '两份 Word，分别上传', icon: <CopyOutlined /> },
-  { value: 'ai', title: 'AI 智能导入', description: '粘贴文本或上传任意试卷', icon: <RobotOutlined /> },
+  { value: 'ai', title: 'AI 智能导入', description: '粘贴文本或上传文件', icon: <RobotOutlined /> },
 ];
 
 export function QuestionImportPanel({
   examId,
+  hasQuestions,
   aiConfig,
   aiConfigLoaded,
   resetKey,
@@ -45,6 +46,7 @@ export function QuestionImportPanel({
   onTemplates,
 }: {
   examId: number;
+  hasQuestions: boolean;
   aiConfig: AiConfigPublic | null;
   aiConfigLoaded: boolean;
   resetKey: number;
@@ -194,119 +196,116 @@ export function QuestionImportPanel({
           <span className="question-import-mode-icon" aria-hidden><FormOutlined /></span>
           <span className="min-w-0">
             <span className="block text-[13px] font-semibold">手动新增</span>
-            <span className="mt-1 block text-[11.5px] leading-5 text-ui-secondary">逐题填写，适合少量补充</span>
+            <span className="mt-1 block text-[11.5px] leading-5 text-ui-secondary">逐题填写题目与答案</span>
           </span>
         </button>
       </div>
 
-      {mode === 'standard' ? (
+      {mode ? (
         <div className="question-import-panel">
-          <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
-            <p className="m-0 text-[12.5px] leading-6 text-ui-secondary">题目和答案写在同一份文档里，图片会一并导入。</p>
-            <Button type="link" size="small" className="!px-0" icon={<FolderOpenOutlined />} onClick={onTemplates}>查看 Word 模板</Button>
-          </div>
-          <div className="question-import-drop-item mt-3">
-            <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
-              <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-              <p className="ant-upload-text">拖入试卷 .docx，或点击选择</p>
-              <p className="ant-upload-hint">答案可以写在每题后面，也可以放在文末</p>
-            </Upload.Dragger>
-            {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(false)}>解析并预览</Button>
-            <Button type="link" size="small" className="!px-0" disabled={importing} onClick={() => void importSample()}>用示例试卷试试</Button>
-          </div>
-        </div>
-      ) : null}
+          {hasQuestions ? <Alert className="mb-3" type="warning" showIcon title="导入会替换当前全部题目。" /> : null}
 
-      {mode === 'split' ? (
-        <div className="question-import-panel">
-          <p className="m-0 text-[12.5px] leading-6 text-ui-secondary">两份文件一起解析；如果答案已经写在试卷里，选「标准试卷」即可。</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div className="question-import-drop-item">
-              <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
-                <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                <p className="ant-upload-text">试卷文件</p>
-                <p className="ant-upload-hint">题目或完整试卷 .docx</p>
-              </Upload.Dragger>
-              {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
-            </div>
-            <div className="question-import-drop-item">
-              <Upload.Dragger {...uploadProps('answer')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
-                <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                <p className="ant-upload-text">参考答案</p>
-                <p className="ant-upload-hint">可选；包含答案与解析</p>
-              </Upload.Dragger>
-              {files.answer ? <SelectedFile file={files.answer} onRemove={() => setFiles((current) => ({ ...current, answer: undefined }))} /> : null}
-            </div>
-          </div>
-          <div className="mt-3">
-            <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(true)}>解析并预览</Button>
-          </div>
-        </div>
-      ) : null}
-
-      {mode === 'ai' ? (
-        <div className="question-import-panel">
-          <p className="m-0 text-[12.5px] leading-6 text-ui-secondary">把任意排版的试卷交给 AI 整理，解析结果仍需逐题核对。</p>
-          {!aiConfigLoaded ? <div className="mt-4"><Spin size="small" /></div> : aiConfig ? (
+          {mode === 'standard' ? (
             <>
-              <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ui-secondary">
-                <Pill tone="green">模型已就绪</Pill>
-                <span className="[overflow-wrap:anywhere]">{aiConfig.model}</span>
-                <Button type="link" size="small" className="!px-0" onClick={onAiSettings}>更换</Button>
+              <div className="question-import-drop-item">
+                <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
+                  <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                  <p className="ant-upload-text">拖入试卷 .docx，或点击选择</p>
+                  <p className="ant-upload-hint">答案可写在题后或文末</p>
+                </Upload.Dragger>
+                {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
               </div>
-              <Segmented
-                className="mt-4"
-                value={aiMode}
-                onChange={(value) => { setAiMode(value as 'text' | 'file'); setAiError(''); }}
-                options={[{ value: 'text', label: '粘贴文本' }, { value: 'file', label: '上传文件' }]}
-              />
-              {aiMode === 'text' ? (
-                <Input.TextArea
-                  className="mt-3"
-                  rows={5}
-                  value={aiText}
-                  maxLength={24_000}
-                  disabled={aiLoading}
-                  onChange={(event) => { setAiText(event.target.value); setAiError(''); }}
-                  placeholder={'粘贴试卷文本，例如：\n1. 下列说法正确的是（ ）（2分）\nA. …  B. …\n答案：B'}
-                />
-              ) : (
-                <div className="question-import-drop-item mt-3">
-                  <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
-                    <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                    <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
-                    <p className="ant-upload-hint">.docx / .txt / .md，单文件 ≤ 20MB</p>
-                  </Upload.Dragger>
-                  {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
-                </div>
-              )}
-              {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button
-                  type="primary"
-                  icon={<ThunderboltOutlined />}
-                  loading={aiLoading}
-                  disabled={aiMode === 'file' ? !aiFile : !aiText.trim()}
-                  onClick={() => void runAiImport()}
-                >
-                  AI 解析并预览
-                </Button>
-                <span className="text-[11.5px] text-ui-tertiary">通常需要 10–60 秒</span>
+                <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(false)}>解析并预览</Button>
+                <Button type="link" size="small" className="!px-0" disabled={importing} onClick={() => void importSample()}>用示例试卷试试</Button>
+                <Button type="link" size="small" className="!px-0 sm:!ml-auto" icon={<FolderOpenOutlined />} onClick={onTemplates}>Word 模板</Button>
               </div>
             </>
-          ) : (
-            <Alert
-              className="mt-3"
-              type="warning"
-              showIcon
-              title="还没有配置 AI 模型"
-              description="配置后即可用 AI 整理任意排版的试卷。"
-              action={<Button size="small" onClick={onAiSettings}>去配置</Button>}
-            />
-          )}
+          ) : null}
+
+          {mode === 'split' ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="question-import-drop-item">
+                  <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
+                    <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                    <p className="ant-upload-text">试卷文件</p>
+                    <p className="ant-upload-hint">题目或完整试卷 .docx</p>
+                  </Upload.Dragger>
+                  {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
+                </div>
+                <div className="question-import-drop-item">
+                  <Upload.Dragger {...uploadProps('answer')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
+                    <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                    <p className="ant-upload-text">参考答案（可选）</p>
+                    <p className="ant-upload-hint">答案与解析</p>
+                  </Upload.Dragger>
+                  {files.answer ? <SelectedFile file={files.answer} onRemove={() => setFiles((current) => ({ ...current, answer: undefined }))} /> : null}
+                </div>
+              </div>
+              <div className="mt-3">
+                <Button type="primary" loading={importing} disabled={!files.paper} onClick={() => void submitFiles(true)}>解析并预览</Button>
+              </div>
+            </>
+          ) : null}
+
+          {mode === 'ai' ? (
+            !aiConfigLoaded ? <Spin size="small" /> : aiConfig ? (
+              <>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ui-secondary">
+                  <Pill tone="green">模型已就绪</Pill>
+                  <span className="[overflow-wrap:anywhere]">{aiConfig.model}</span>
+                  <Button type="link" size="small" className="!px-0" onClick={onAiSettings}>更换</Button>
+                </div>
+                <Segmented
+                  className="mt-4"
+                  value={aiMode}
+                  onChange={(value) => { setAiMode(value as 'text' | 'file'); setAiError(''); }}
+                  options={[{ value: 'text', label: '粘贴文本' }, { value: 'file', label: '上传文件' }]}
+                />
+                {aiMode === 'text' ? (
+                  <Input.TextArea
+                    className="mt-3"
+                    rows={5}
+                    value={aiText}
+                    maxLength={24_000}
+                    disabled={aiLoading}
+                    onChange={(event) => { setAiText(event.target.value); setAiError(''); }}
+                    placeholder={'粘贴试卷文本，例如：\n1. 下列说法正确的是（ ）（2分）\nA. …  B. …\n答案：B'}
+                  />
+                ) : (
+                  <div className="question-import-drop-item mt-3">
+                    <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
+                      <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                      <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
+                      <p className="ant-upload-hint">.docx / .txt / .md，单文件 ≤ 20MB</p>
+                    </Upload.Dragger>
+                    {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
+                  </div>
+                )}
+                {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Button
+                    type="primary"
+                    icon={<ThunderboltOutlined />}
+                    loading={aiLoading}
+                    disabled={aiMode === 'file' ? !aiFile : !aiText.trim()}
+                    onClick={() => void runAiImport()}
+                  >
+                    AI 解析并预览
+                  </Button>
+                  <span className="text-[11.5px] text-ui-tertiary">约 10–60 秒，结果需核对</span>
+                </div>
+              </>
+            ) : (
+              <Alert
+                type="warning"
+                showIcon
+                title="还没有配置 AI 模型"
+                action={<Button size="small" onClick={onAiSettings}>去配置</Button>}
+              />
+            )
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -412,7 +412,7 @@ export function TeacherExam() {
           className="mb-5"
           type="info"
           showIcon
-          title="已有学生提交，题目与分值已锁定，不能再导入或新增题目。"
+          title="已有学生提交，题目与分值已锁定。"
         />
       ) : (
         <Card
@@ -427,11 +427,10 @@ export function TeacherExam() {
         >
           {showImport ? (
             <>
-              {hasQuestions ? <Alert className="mb-4" type="warning" showIcon title="导入会替换当前全部题目；手动新增会追加到列表末尾。" /> : (
-                <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">先选择一种方式，解析结果会先预览，确认后再写入。</p>
-              )}
+              <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">请选择你的导入方式</p>
               <QuestionImportPanel
                 examId={exam.id}
+                hasQuestions={hasQuestions}
                 aiConfig={aiConfig}
                 aiConfigLoaded={aiConfigLoaded}
                 resetKey={importReset}
