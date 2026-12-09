@@ -200,10 +200,7 @@ export function TeacherHome() {
         <Form form={form} layout="vertical" initialValues={{ durationMin: 60 }} requiredMark={false} disabled={pending} className="exam-create-form">
           <div className="exam-create-hint">
             <InfoCircleOutlined className="exam-create-hint-icon" />
-            <div className="min-w-0">
-              <div className="font-semibold text-ui-primary">保存后为未发布状态，不会直接发给学生。</div>
-              <div className="mt-0.5">接下来导入 Word 试卷并核对题目，再选择应考班级发布。</div>
-            </div>
+            <div className="min-w-0 font-semibold text-ui-primary">保存后为未发布状态，不会直接发给学生。</div>
           </div>
           <Form.Item label="考试名称" name="title" rules={[{ required: true, whitespace: true, message: '请填写考试名称' }, { max: 120, message: '最多 120 字' }]}>
             <Input placeholder="例如：高一信息科技 · 第一章单元测" autoFocus />
