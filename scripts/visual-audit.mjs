@@ -66,7 +66,10 @@ await teacher.click('button:has-text("试卷详情")');
 await teacher.waitForSelector('text=题目列表');
 await shot(teacher, 't04-exam-detail', true);
 
-await teacher.click('button:has-text("使用示例模板试导入")');
+const expandImport = teacher.getByRole('button', { name: '添加或替换题目' });
+if (await expandImport.count()) await expandImport.click();
+await teacher.getByRole('button', { name: /标准试卷/ }).click();
+await teacher.getByRole('button', { name: /用示例试卷试试/ }).click();
 await teacher.waitForSelector('text=解析预览', { timeout: 20000 });
 await teacher.waitForTimeout(600);
 await shot(teacher, 't05-import-modal');

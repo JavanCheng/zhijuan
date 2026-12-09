@@ -153,8 +153,10 @@ try {
   // 打开解析预览：在空考试里用真实浏览器上传两份 docx
   await tPage.goto(`${BASE}/teacher/exam/${previewExam.id}`, { waitUntil: 'load' });
   console.log('  · 打开空考试页');
+  await tPage.getByRole('button', { name: /题目、答案分开/ }).click();
   const input = tPage.locator('input[type=file]');
-  await input.setInputFiles([PAPER, ANSWER]);
+  await input.nth(0).setInputFiles(PAPER);
+  await input.nth(1).setInputFiles(ANSWER);
   await tPage.waitForTimeout(600);
   console.log('  · 已选择两份文件');
   const [importResp] = await Promise.all([

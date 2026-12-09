@@ -5,9 +5,7 @@ import {
   App as AntApp,
   Button,
   Card,
-  Empty,
   Image,
-  Input,
   InputNumber,
   Modal,
   Space,
@@ -17,25 +15,21 @@ import {
   Steps,
   Table,
   Typography,
-  Upload,
 } from 'antd';
-import type { TableProps, UploadProps } from 'antd';
+import type { TableProps } from 'antd';
 import {
   ArrowLeftOutlined,
 
   DeleteOutlined,
   BookOutlined,
   FolderOpenOutlined,
-  InboxOutlined,
-  PlusOutlined,
-  RobotOutlined,
-  ThunderboltOutlined,
 } from '@ant-design/icons';
 import { api, del, patch, post, put } from '../../api';
 import type { ExamDetailTeacher, ImportResult, QuestionTeacher } from '../../../shared/types';
 import type { AiConfigPublic } from '../../../shared/ai';
 import { EmptyState, ExamStatusTag, IconButton, Page, PageHeader, Pill, SectionMaterial, SectionTag, TypeTag } from '../../ui';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
+import { QuestionImportPanel } from './QuestionImportPanel';
 import { QuestionCreator } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
 import './paper-workspace.css';
@@ -85,16 +79,12 @@ export function TeacherExam() {
   const [creatingQuestion, setCreatingQuestion] = useState(false);
 
   const [runtimeAvailable, setRuntimeAvailable] = useState<boolean | null>(null);
-  const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [files, setFiles] = useState<Partial<Record<'paper' | 'answer', File>>>({});
+  const [importExpanded, setImportExpanded] = useState(false);
+  const [importReset, setImportReset] = useState(0);
   const [aiConfig, setAiConfig] = useState<AiConfigPublic | null>(null);
   const [aiConfigLoaded, setAiConfigLoaded] = useState(false);
-  const [aiText, setAiText] = useState('');
-  const [aiFile, setAiFile] = useState<File | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState('');
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     try {
       const data = await api<ExamDetailTeacher>(`/api/teacher/exams/${examId}`);
@@ -129,44 +119,6 @@ export function TeacherExam() {
     return () => { active = false; };
   }, []);
 
-  async function runImport(body: FormData | { sample: true }) {
-    setImporting(true);
-    try {
-      const result = await api<ImportResult>(`/api/teacher/exams/${examId}/import`, {
-        method: 'POST',
-        body: body as FormData,
-      });
-      setImportResult(result);
-      setImportOpen(true);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '解析失败');
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  function uploadProps(role: 'paper' | 'answer'): UploadProps {
-    const file = files[role];
-    return {
-      accept: '.docx', maxCount: 1,
-      fileList: file ? [{ uid: role, name: file.name, status: 'done' }] : [],
-      disabled: importing || (exam?.submissionCount ?? 0) > 0,
-      beforeUpload: (next) => {
-        if (!/\.docx$/i.test(next.name)) { void message.warning('请选择 .docx 文件'); return Upload.LIST_IGNORE; }
-        setFiles((current) => ({ ...current, [role]: next }));
-        return false;
-      },
-      onRemove: () => { setFiles((current) => ({ ...current, [role]: undefined })); },
-    };
-  }
-
-  async function startImport() {
-    if (!files.paper) return;
-    const form = new FormData();
-    form.append('paper', files.paper);
-    if (files.answer) form.append('answer', files.answer);
-    await runImport(form);
-  }
   async function confirmImport() {
     if (!importResult || !exam) return;
     setBusy(true);
@@ -177,67 +129,14 @@ export function TeacherExam() {
       });
       setImportOpen(false);
       setImportResult(null);
-      setFiles({});
-      setAiFile(null);
+      setImportExpanded(false);
+      setImportReset((value) => value + 1);
       void message.success('题目已导入，请核对分值后发布考试');
       await load();
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '导入失败');
     } finally {
       setBusy(false);
-    }
-  }
-
-  function aiUploadProps(): UploadProps {
-    return {
-      accept: '.docx,.txt,.md',
-      maxCount: 1,
-      fileList: aiFile ? [{ uid: 'ai-paper', name: aiFile.name, status: 'done' }] : [],
-      disabled: aiLoading || (exam?.submissionCount ?? 0) > 0,
-      beforeUpload: (next) => {
-        if (!/\.(docx|txt|md)$/i.test(next.name)) {
-          void message.warning('AI 导入支持 .docx、.txt、.md');
-          return Upload.LIST_IGNORE;
-        }
-        if (next.size > 20 * 1024 * 1024) {
-          void message.warning('文件不能超过 20MB');
-          return Upload.LIST_IGNORE;
-        }
-        setAiFile(next);
-        setAiError('');
-        return false;
-      },
-      onRemove: () => setAiFile(null),
-    };
-  }
-
-  async function runAiImport() {
-    if (aiLoading || (exam?.submissionCount ?? 0) > 0) return;
-    if (!aiConfig) {
-      void message.warning('请先在「AI 设置」中配置模型服务');
-      return;
-    }
-    if (!aiFile && !aiText.trim()) {
-      void message.warning('请粘贴试卷文本或上传文件');
-      return;
-    }
-    setAiLoading(true);
-    setAiError('');
-    try {
-      let result: ImportResult;
-      if (aiFile) {
-        const form = new FormData();
-        form.append('file', aiFile);
-        result = await api<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { method: 'POST', body: form });
-      } else {
-        result = await post<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { text: aiText.trim() });
-      }
-      setImportResult(result);
-      setImportOpen(true);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
-    } finally {
-      setAiLoading(false);
     }
   }
 
@@ -348,6 +247,7 @@ export function TeacherExam() {
 
   const hasQuestions = exam.questions.length > 0;
   const locked = exam.submissionCount > 0;
+  const showImport = !hasQuestions || importExpanded;
   const errorCount = importResult?.counts.errors ?? 0;
   const previewQuestions = importResult?.questions ?? [];
   const reviewQuestions = previewQuestions.filter((question) => question.needsManual).length;
@@ -507,122 +407,56 @@ export function TeacherExam() {
         </Card>
       ) : null}
 
-      <Card
-        className="mb-5"
-        title="导入试卷"
-        extra={
-          <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=exam')}>
-            查看模板
-          </Button>
-        }
-      >
-        <p className="mb-4 text-[12.5px] leading-6 text-ui-secondary">
-          上传试卷文件，系统会先解析并让你核对题目，确认后再写入。参考答案可以和试卷一起上传，试卷里的图片也会一起导入并展示。
-          {locked ? ' 当前已有学生提交，题目与分值已锁定，不能重新导入。' : ''}
-        </p>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Upload.Dragger {...uploadProps('paper')} style={{ background: 'var(--ui-surface-subtle)' }}>
-            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">试卷文件（必选）</p>
-            <p className="ant-upload-hint">拖入试卷 .docx，或点击选择</p>
-          </Upload.Dragger>
-          <Upload.Dragger {...uploadProps('answer')} style={{ background: 'var(--ui-surface-subtle)' }}>
-            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">参考答案（可选）</p>
-            <p className="ant-upload-hint">与试卷一起导入；答案已写在试卷内时可留空</p>
-          </Upload.Dragger>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button type="primary" size="small" loading={importing} disabled={locked || !files.paper} onClick={() => void startImport()}>
-            解析并预览
-          </Button>
-          <Button size="small" loading={importing} disabled={locked} onClick={() => runImport({ sample: true })}>
-            使用示例模板试导入
-          </Button>
-          <span className="text-[12px] text-ui-secondary">示例模板包含六种题型，可用于快速体验完整流程；导入后可在题目列表直接查看图片。</span>
-        </div>
-      </Card>
-
-      <Card
-        className="mb-5"
-        title={<Space size={8}><RobotOutlined /><span>AI 智能导入</span></Space>}
-        extra={<Button size="small" onClick={() => navigate('/teacher/ai')}>AI 设置</Button>}
-      >
-        <p className="mb-3 text-[12.5px] leading-6 text-ui-secondary">
-          用「AI 设置」中配置的模型，把任意排版的试卷文本整理成题目。解析结果同样先预览、再确认写入，不会直接改动试卷。
-          支持粘贴文本或上传 <code>.docx</code> / <code>.txt</code> / <code>.md</code>（上传文件优先于文本）。
-        </p>
-
-        <div className="mb-3">
-          {!aiConfigLoaded ? <Spin size="small" /> : aiConfig ? (
-            <Space size={8} wrap>
-              <Pill tone="green">模型已配置</Pill>
-              <span className="max-w-full truncate text-[12px] text-ui-secondary" title={aiConfig.model}>
-                {aiConfig.model} · {aiConfig.baseUrl}
-              </span>
-            </Space>
-          ) : (
-            <Alert
-              type="warning"
-              showIcon
-              title="尚未配置模型服务，AI 导入暂不可用。"
-              action={<Button size="small" onClick={() => navigate('/teacher/ai')}>去配置</Button>}
-            />
-          )}
-        </div>
-
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <Input.TextArea
-            rows={7}
-            value={aiText}
-            maxLength={24_000}
-            showCount
-            disabled={locked || aiLoading}
-            onChange={(event) => { setAiText(event.target.value); setAiError(''); }}
-            placeholder={'粘贴试卷文本，例如：\n综合题一：……（23分）\n1.……（单选题，2分）\nA.…… B.……\n答案：B'}
-          />
-          <Upload.Dragger {...aiUploadProps()} style={{ background: 'var(--ui-surface-subtle)' }}>
-            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">或上传试卷文件</p>
-            <p className="ant-upload-hint">.docx / .txt / .md，单文件 ≤ 20MB；上传后优先解析文件</p>
-          </Upload.Dragger>
-        </div>
-
-        {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
-
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button
-            type="primary"
-            size="small"
-            icon={<ThunderboltOutlined />}
-            loading={aiLoading}
-            disabled={locked || !aiConfig || (!aiFile && !aiText.trim())}
-            onClick={() => void runAiImport()}
-          >
-            {aiLoading ? 'AI 解析中…' : 'AI 解析并预览'}
-          </Button>
-          <span className="text-[12px] text-ui-secondary">通常需要 10–60 秒；解析后务必逐题核对答案与分值。</span>
-          {locked ? <span className="text-[12px] text-ui-tertiary">已有学生提交，题目与分值已锁定。</span> : null}
-        </div>
-      </Card>
-
-      <Card
-        title="题目列表"
-        extra={
-          <Space size={8} wrap>
-            {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
-            <Pill>{exam.questions.length} 题</Pill>
-            <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
-            <Button size="small" type="primary" ghost icon={<PlusOutlined />} disabled={locked} onClick={() => setCreatingQuestion(true)}>
-              新增题目
+      {locked ? (
+        <Alert
+          className="mb-5"
+          type="info"
+          showIcon
+          title="已有学生提交，题目与分值已锁定，不能再导入或新增题目。"
+        />
+      ) : (
+        <Card
+          className="mb-5"
+          title={hasQuestions ? '题目录入' : '开始录入题目'}
+          extra={hasQuestions ? (
+            <Button size="small" onClick={() => setImportExpanded((value) => !value)}>
+              {importExpanded ? '收起' : '添加或替换题目'}
             </Button>
-          </Space>
-        }
-        styles={{ body: { padding: hasQuestions ? 0 : 24 } }}
-      >
-        {hasQuestions ? (
+          ) : null}
+          styles={showImport ? undefined : { body: { display: 'none' } }}
+        >
+          {showImport ? (
+            <>
+              {hasQuestions ? <Alert className="mb-4" type="warning" showIcon title="导入会替换当前全部题目；手动新增会追加到列表末尾。" /> : (
+                <p className="mb-4 mt-0 text-[12.5px] leading-6 text-ui-secondary">先选择一种方式，解析结果会先预览，确认后再写入。</p>
+              )}
+              <QuestionImportPanel
+                examId={exam.id}
+                aiConfig={aiConfig}
+                aiConfigLoaded={aiConfigLoaded}
+                resetKey={importReset}
+                onPreview={(result) => { setImportResult(result); setImportOpen(true); }}
+                onManual={() => setCreatingQuestion(true)}
+                onAiSettings={() => navigate('/teacher/ai')}
+                onTemplates={() => navigate('/teacher/resources?category=exam')}
+              />
+            </>
+          ) : null}
+        </Card>
+      )}
+
+      {hasQuestions ? (
+        <Card
+          title="题目列表"
+          extra={
+            <Space size={8} wrap>
+              {exam.sections.length ? <Pill>{exam.sections.length} 道大题</Pill> : null}
+              <Pill>{exam.questions.length} 题</Pill>
+              <Pill>合计 {scoreText(exam.totalScore)} 分</Pill>
+            </Space>
+          }
+          styles={{ body: { padding: 0 } }}
+        >
           <Table
             rowKey="id"
             size="middle"
@@ -631,10 +465,8 @@ export function TeacherExam() {
             pagination={false}
             scroll={{ x: 940 }}
           />
-        ) : (
-          <Empty description="试卷还没有题目，上传试卷文件或使用示例模板试导入；也可以点击「新增题目」手动创建。" />
-        )}
-      </Card>
+        </Card>
+      ) : null}
 
       <Modal
         open={importOpen}
