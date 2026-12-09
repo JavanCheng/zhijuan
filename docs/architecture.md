@@ -227,9 +227,9 @@
 - **按教师隔离**：`teacher_ai_configs.teacher_id` 是主键，每位教师只读写自己的配置；管理员没有读取 Key 的接口。
 - **Key 不明文落库**：API Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口和页面只返回末四位提示，保存/测试都不回显 Key。
 - **统一调用入口**：其他功能只依赖 `callTeacherModel`，不直接拼 HTTP 或读表；未配置时返回可展示的「请先在 AI 设置中配置」错误。
-- **协议可选**：支持 OpenAI Chat Completions、Anthropic Messages、Google Gemini 三种协议；协议决定请求地址、鉴权头和响应解析方式。
+- **协议可选**：支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini GenerateContent 四种协议；协议决定请求地址、鉴权头和响应解析方式。
 - **自定义地址**：不预置服务商，教师直接填写地址和模型；OpenAI 兼容协议同时覆盖 Ollama、vLLM、学校自建网关等。
-- **地址归一**：`baseUrl` 去掉末尾斜杠后，若已是 `/chat/completions` 直接使用，否则补 `/chat/completions`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
+- **地址归一**：`baseUrl` 去掉末尾斜杠后，按协议补全 `/chat/completions`、`/responses`、`/v1/messages` 或 `/v1beta/models/<model>:generateContent`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
 - **消费者已接入**：AI 试卷导入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
 - **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。

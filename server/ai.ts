@@ -206,6 +206,25 @@ function responseError(status: number, body: string): string {
   return `模型服务返回 ${status}${compact ? `：${compact}` : ''}`;
 }
 
+function openAiResponsesText(json: unknown): string {
+  const direct = (json as { output_text?: unknown }).output_text;
+  if (typeof direct === 'string') return direct;
+  const output = (json as { output?: unknown })?.output;
+  if (!Array.isArray(output)) return '';
+  return output
+    .flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const content = (item as { content?: unknown }).content;
+      if (!Array.isArray(content)) return [];
+      return content.map((part) =>
+        part && typeof part === 'object' && (part as { type?: unknown }).type === 'output_text' && typeof (part as { text?: unknown }).text === 'string'
+          ? (part as { text: string }).text
+          : '',
+      );
+    })
+    .join('');
+}
+
 function openAiText(json: unknown): string {
   const choices = (json as { choices?: Array<{ message?: { content?: unknown } }> })?.choices;
   const content = choices?.[0]?.message?.content;
@@ -237,6 +256,7 @@ function geminiText(json: unknown): string {
 function textOf(json: unknown, protocol: AiProtocol): string {
   if (protocol === 'anthropic') return anthropicText(json);
   if (protocol === 'gemini') return geminiText(json);
+  if (protocol === 'openai-responses') return openAiResponsesText(json);
   return openAiText(json);
 }
 
@@ -258,6 +278,26 @@ function buildProviderRequest(
   options: AiChatOptions,
 ): ProviderRequest {
   const url = aiRequestUrl(config.protocol, config.baseUrl, config.model);
+  if (config.protocol === 'openai-responses') {
+    const instructions = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n\n');
+    const input = messages.filter((message) => message.role !== 'system');
+    if (!input.length) throw new AiConfigError('至少需要一条用户消息');
+    return {
+      url,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${config.apiKey}`,
+      },
+      body: {
+        model: config.model,
+        input: input.map((message) => ({ role: message.role, content: message.content })),
+        ...(instructions ? { instructions } : {}),
+        ...(options.temperature != null ? { temperature: options.temperature } : {}),
+        ...(options.maxTokens != null ? { max_output_tokens: options.maxTokens } : {}),
+      },
+    };
+  }
+
   if (config.protocol === 'anthropic') {
     const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n\n');
     const contents = messages.filter((message) => message.role !== 'system');

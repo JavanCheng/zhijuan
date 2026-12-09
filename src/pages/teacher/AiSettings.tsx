@@ -8,12 +8,14 @@ import {
   Select,
   Skeleton,
   Space,
+  Tooltip,
 } from 'antd';
 import {
   CheckCircleOutlined,
   DeleteOutlined,
   KeyOutlined,
   LinkOutlined,
+  QuestionCircleOutlined,
   RobotOutlined,
   SaveOutlined,
   ThunderboltOutlined,
@@ -150,6 +152,16 @@ export function TeacherAiSettings() {
 
   const configured = Boolean(config);
   const lastTestOk = config?.lastTestOk;
+  const protocolExamples = (
+    <div className="grid max-w-[340px] gap-2">
+      {AI_PROTOCOLS.map((item) => (
+        <div key={item.id}>
+          <div className="text-[12px] font-medium">{item.label}</div>
+          <div className="font-mono text-[11px] opacity-80">{item.exampleBaseUrl}</div>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <Page className="teacher-ai-page">
@@ -175,13 +187,25 @@ export function TeacherAiSettings() {
           {loading ? <Skeleton active paragraph={{ rows: 7 }} /> : (
             <div className="grid gap-4">
               <label className="grid gap-1.5">
-                <span className="text-[12.5px] font-medium text-ui-primary">协议类型</span>
+                <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ui-primary">
+                  协议类型
+                  <Tooltip title={protocolExamples} placement="right" trigger={['hover', 'focus']}>
+                    <QuestionCircleOutlined
+                      tabIndex={0}
+                      role="img"
+                      aria-label="查看各协议的示例地址"
+                      className="cursor-help text-[13px] text-ui-tertiary"
+                    />
+                  </Tooltip>
+                </span>
                 <Select
                   value={protocol}
                   onChange={(value) => { setProtocol(value); setTestResult(null); }}
                   options={AI_PROTOCOLS.map((item) => ({ value: item.id, label: item.label }))}
                 />
-                <span className="text-[11.5px] leading-5 text-ui-tertiary">{protocolMeta.hint}</span>
+                <span className="text-[11.5px] leading-5 text-ui-tertiary">
+                  示例地址：<code className="[overflow-wrap:anywhere]">{protocolMeta.exampleBaseUrl}</code>
+                </span>
               </label>
 
               <label className="grid gap-1.5">
@@ -197,9 +221,11 @@ export function TeacherAiSettings() {
                 <span className="text-[11.5px] leading-5 text-ui-tertiary">
                   {protocol === 'openai'
                     ? '填到 /v1 即可，系统会自动补 /chat/completions。'
-                    : protocol === 'anthropic'
-                      ? '填到域名或 /v1 即可，系统会自动补 /v1/messages。'
-                      : '填到域名或 /v1beta 即可，系统会自动补 generateContent 路径。'}
+                    : protocol === 'openai-responses'
+                      ? '填到 /v1 即可，系统会自动补 /responses。'
+                      : protocol === 'anthropic'
+                        ? '填到域名或 /v1 即可，系统会自动补 /v1/messages。'
+                        : '填到域名或 /v1beta 即可，系统会自动补 generateContent 路径。'}
                 </span>
               </label>
 

@@ -365,13 +365,14 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 ## 5. AI 设置
 
-教师端左侧 **AI 设置** 用于配置教师自己的模型服务，目前支持三种协议：
+教师端左侧 **AI 设置** 用于配置教师自己的模型服务，目前支持四种协议：
 
 | 协议类型 | 适用接口 |
 | --- | --- |
-| **OpenAI 兼容** | `/chat/completions`，适用于 OpenAI、DeepSeek、通义千问、Kimi、GLM、Ollama、vLLM 等 |
+| **OpenAI Chat Completions** | `/chat/completions`，适用于 OpenAI、DeepSeek、通义千问、Kimi、GLM、Ollama、vLLM 等 |
+| **OpenAI Responses** | `/responses`，适用于 OpenAI Responses API |
 | **Anthropic Messages** | `/v1/messages`，适用于 Claude |
-| **Google Gemini** | `generateContent`，适用于 Gemini |
+| **Google Gemini GenerateContent** | `generateContent`，适用于 Gemini |
 
 1. 选择协议类型。
 2. 填写 API 地址：OpenAI 兼容填到 `/v1` 即可；Anthropic 填域名或 `/v1`；Gemini 填域名或 `/v1beta`。系统会自动补全请求路径。
@@ -516,7 +517,7 @@ zhijuan/
 | `pnpm typecheck` | TypeScript 全量类型检查（前端 + 后端 + shared） |
 | `pnpm template` | 重新生成 Word 模板（需 python-docx） |
 | `pnpm import:test` | 只测 Word 解析（打印每题解析结果） |
-| `pnpm ai:check` | AI 配置自检：三种协议的地址拼装与连接测试、加密落库、错误 Key、按教师隔离（内置 mock，不访问外网） |
+| `pnpm ai:check` | AI 配置自检：四种协议的地址拼装与连接测试、加密落库、错误 Key、按教师隔离（内置 mock，不访问外网） |
 | `pnpm ai:import-check` | AI 导入自检：临时库 + mock 模型，覆盖文本 / docx、预览不写库、确认入库与坏输出（不访问外网） |
 | `pnpm exec tsx scripts/admin-api-check.ts` | 管理员接口自检（临时库） |
 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 考试生命周期接口自检：发布范围、收卷 / 丢弃、发布门槛（临时库） |

@@ -1,31 +1,42 @@
 // 教师自有的模型服务配置：接口地址、模型、API Key 与协议类型。
-// 目前支持 OpenAI Chat Completions、Anthropic Messages、Google Gemini 三种协议。
-export type AiProtocol = 'openai' | 'anthropic' | 'gemini';
+// 协议名称按各服务商的官方叫法，地址统一由前端提示示例。
+export type AiProtocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
 
 export interface AiProtocolMeta {
   id: AiProtocol;
   label: string;
   hint: string;
+  exampleBaseUrl: string;
   baseUrlPlaceholder: string;
 }
 
 export const AI_PROTOCOLS: AiProtocolMeta[] = [
   {
     id: 'openai',
-    label: 'OpenAI 兼容',
+    label: 'OpenAI Chat Completions',
     hint: '使用 /chat/completions 接口。',
-    baseUrlPlaceholder: 'https://api.example.com/v1',
+    exampleBaseUrl: 'https://api.openai.com/v1',
+    baseUrlPlaceholder: 'https://api.openai.com/v1',
+  },
+  {
+    id: 'openai-responses',
+    label: 'OpenAI Responses',
+    hint: '使用 /responses 接口。',
+    exampleBaseUrl: 'https://api.openai.com/v1',
+    baseUrlPlaceholder: 'https://api.openai.com/v1',
   },
   {
     id: 'anthropic',
     label: 'Anthropic Messages',
     hint: '使用 /v1/messages 接口。',
+    exampleBaseUrl: 'https://api.anthropic.com',
     baseUrlPlaceholder: 'https://api.anthropic.com',
   },
   {
     id: 'gemini',
-    label: 'Google Gemini',
+    label: 'Google Gemini GenerateContent',
     hint: '使用 generateContent 接口。',
+    exampleBaseUrl: 'https://generativelanguage.googleapis.com',
     baseUrlPlaceholder: 'https://generativelanguage.googleapis.com',
   },
 ];
@@ -39,6 +50,10 @@ export function aiProtocolMeta(protocol: AiProtocol): AiProtocolMeta {
 /** 拼出最终请求地址；用户填到版本路径或直接填域名都可以。 */
 export function aiRequestUrl(protocol: AiProtocol, baseUrl: string, model: string): string {
   const base = baseUrl.trim().replace(/\/+$/, '');
+  if (protocol === 'openai-responses') {
+    if (/\/responses$/i.test(base)) return base;
+    return `${base}/responses`;
+  }
   if (protocol === 'anthropic') {
     if (/\/messages$/i.test(base)) return base;
     if (/\/v1$/i.test(base)) return `${base}/messages`;

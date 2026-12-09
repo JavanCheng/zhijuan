@@ -49,6 +49,23 @@ const mock = http.createServer((req, res) => {
       return;
     }
 
+    if (req.url.endsWith('/responses')) {
+      if (req.headers.authorization !== 'Bearer sk-test-secret') return fail(401, 'invalid api key');
+      if (!Array.isArray(payload.input)) return fail(400, 'bad responses request');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'resp_mock',
+        object: 'response',
+        output: [{
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: '连接成功' }],
+        }],
+        usage: { input_tokens: 8, output_tokens: 4 },
+      }));
+      return;
+    }
+
     if (req.url === '/v1/messages') {
       if (req.headers['x-api-key'] !== 'sk-ant-secret') return fail(401, 'invalid x-api-key');
       if (!(payload.max_tokens > 0) || !Array.isArray(payload.messages)) return fail(400, 'bad anthropic request');
@@ -150,6 +167,16 @@ try {
 
   res = await api('GET', '/teacher/ai/config');
   check('测试状态已记录', res.json.config?.lastTestOk === true && Boolean(res.json.config?.lastTestAt));
+
+  res = await api('PUT', '/teacher/ai/config', {
+    protocol: 'openai-responses',
+    baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
+    model: 'gpt-test',
+    apiKey: 'sk-test-secret',
+  });
+  check('OpenAI Responses 地址补全', res.json.config?.requestUrl === `http://127.0.0.1:${MOCK_PORT}/v1/responses`, res.json.config?.requestUrl);
+  res = await api('POST', '/teacher/ai/test', {});
+  check('OpenAI Responses 连接成功', res.json.result?.ok === true && res.json.result?.reply === '连接成功', res.json.result?.message);
 
   res = await api('PUT', '/teacher/ai/config', {
     protocol: 'anthropic',
