@@ -57,6 +57,42 @@ export const chartTooltip = {
   extraCssText: 'border-radius: var(--ui-radius-lg); box-shadow: none;',
 } as const;
 
+/**
+ * 图表圆角规范：折线圆头、柱状圆角、饼图分块圆角。
+ * 业务页面只负责数据和颜色，由这里统一补默认几何，避免各图直角/平头不一致。
+ */
+function withRoundedSeries(option: EChartsCoreOption): EChartsCoreOption {
+  const raw = (option as { series?: unknown }).series;
+  if (!raw) return option;
+  const list = Array.isArray(raw) ? raw : [raw];
+  const normalized = list.map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const series = entry as Record<string, unknown>;
+    const type = series.type;
+    if (type === 'line') {
+      const lineStyle = series.lineStyle && typeof series.lineStyle === 'object'
+        ? series.lineStyle as Record<string, unknown> : {};
+      return { ...series, lineStyle: { ...lineStyle, cap: 'round', join: 'round' } };
+    }
+    if (type === 'bar' || type === 'pie') {
+      const itemStyle = series.itemStyle && typeof series.itemStyle === 'object'
+        ? series.itemStyle as Record<string, unknown> : {};
+      if (itemStyle.borderRadius != null) return series;
+      return {
+        ...series,
+        itemStyle: type === 'pie'
+          ? { ...itemStyle, borderRadius: 4, borderColor: 'var(--ui-surface-default)', borderWidth: 2 }
+          : { ...itemStyle, borderRadius: 6 },
+      };
+    }
+    return series;
+  });
+  return {
+    ...(option as Record<string, unknown>),
+    series: Array.isArray(raw) ? normalized : normalized[0],
+  } as EChartsCoreOption;
+}
+
 /** Resolve only option values that refer to semantic colors, leaving callbacks and data untouched. */
 function resolveChartColors(option: EChartsCoreOption) {
   const token = /^var\(--ui-([a-z-]+)\)$/;
@@ -120,7 +156,7 @@ export function Chart({
   }, []);
 
   useEffect(() => {
-    const resolved = resolveChartColors(option);
+    const resolved = resolveChartColors(withRoundedSeries(option));
     function updateTextAndColors(notMerge: boolean) {
       const fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--ui-font-body').trim();
       chartRef.current?.setOption({

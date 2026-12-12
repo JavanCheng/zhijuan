@@ -10,6 +10,7 @@
 | `src/theme.ts` / `src/appearance.tsx` | Ant Design 映射与统一主题容器；浅色、深色、跟随系统。首次渲染前使用同一偏好选定主题，存储不可用时仍可在当前会话切换。 |
 | `src/styles.css` / `src/components.css` | 主题入口、共享排版、通用组件样式和控件适配。工作台和业务页面布局放在所属模块。 |
 | `src/ui.tsx` | 页面壳、状态标签、面板、空状态、`IconButton`、`UiTooltip`、`CompactButton` 和 `ContentSkeleton`。继续使用 Ant Design 的 Button、Input、Modal、Drawer、Dropdown、Menu 与 Skeleton，不另建平行库。 |
+| `src/charts/Chart.tsx` | ECharts 统一容器与图表几何默认值：折线圆头、柱状/饼图圆角；业务页面只传数据与语义色。 |
 | `src/brand.ts` / `src/favicon.ts` | 品牌名称与描述、按角色切换的 favicon；改名时两处与 `index.html` / `server/index.ts` 的标题一并检查。 |
 | `src/fonts.css` / `public/fonts/NOTICE.md` | 官方本地字体、分片及许可证；根节点 `lang` 决定字体栈，不新增语言切换功能。 |
 
@@ -25,6 +26,14 @@
 - 标题和说明使用原有排版。卡片、弹层、圆形和胶囊按形态选用圆角。内容优先换行，表格或代码只在所属滚动容器内横向滚动。
 - 只给骨架实际替换后的内容加 `content-reveal`，不要给外层页面或路由切换再加一次。资源卡片仅过渡边框；工作台侧栏只过渡宽度（桌面）或位移（窄屏）。不人为延迟数据加载。新增封面卡片时可用 `--ui-motion-cover` 实现 `scale(1.015)`，在裁切容器内处理并停用减少动态模式下的缩放。
 - 键盘焦点使用细内描边，强制色模式用系统色；折叠后的窄屏侧栏设置 `inert`，关闭后回焦。弹窗沿用组件库的焦点管理、Escape 和回焦。按实际场景检查内容宽度、缩放及多状态反馈。
+
+## 图表与进度
+
+- **所有图表和进度展示必须有圆角或圆头，不允许直角截断**：柱状图、进度条、环形进度、折线端点和饼图分块都按这一条处理。
+- 柱状图默认圆角 6px；折线统一 `cap: 'round'`、`join: 'round'`，趋势线保持 `smooth`；饼图分块圆角 4px，并留出表面色描边。
+- 水平进度条使用胶囊圆角（`--ui-radius-pill`），轨道和填充都要圆头；填充宽度为 0 时不要显示一个直角小块。环形进度用 SVG `stroke-linecap="round"`，只画一层进度弧，避免多段硬切造成「截断」感。
+- 图表颜色只从 `src/tokens.css` 的语义变量取，角色色、状态色不写死十六进制；深色和减少动态模式沿用 `Chart` 的统一处理。
+- `src/charts/Chart.tsx` 会为 ECharts 的 line / bar / pie series 补默认圆角几何；页面显式设置 `itemStyle.borderRadius` 时应保持同一套圆角语言，不要覆盖回直角。
 
 ## 复验
 

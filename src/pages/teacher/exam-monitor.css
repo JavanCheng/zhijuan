@@ -76,7 +76,6 @@
 .exam-monitor-ring-wrap {
   display: grid;
   justify-items: center;
-  gap: 10px;
   min-width: 0;
 }
 
@@ -86,16 +85,30 @@
   width: 158px;
   aspect-ratio: 1;
   place-items: center;
-  border-radius: 50%;
 }
 
-.exam-progress-ring::before {
+.exam-ring-svg {
   position: absolute;
-  inset: 14px;
-  border-radius: 50%;
-  background: var(--ui-surface-default);
-  box-shadow: inset 0 0 0 1px var(--ui-border-default);
-  content: '';
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.exam-ring-track {
+  fill: none;
+  stroke: var(--ui-surface-subtle);
+  stroke-width: 12;
+}
+
+.exam-ring-value {
+  fill: none;
+  stroke: var(--ui-status-success-accent);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.exam-ring-value.is-full {
+  stroke-linecap: butt;
 }
 
 .exam-ring-center {
@@ -137,23 +150,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.exam-ring-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 10px;
-  color: var(--ui-content-tertiary);
-  font-size: 10.5px;
-}
-
-.exam-ring-legend span,
 .exam-metric-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.exam-ring-legend i,
 .exam-metric-label i {
   display: inline-block;
   width: 7px;

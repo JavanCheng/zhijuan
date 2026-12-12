@@ -23,24 +23,17 @@ export function ExamMonitor({
   const expected = progress.expected;
   const submitted = progress.submitted;
   const active = progress.inProgress;
-  const notStarted = progress.notStarted ?? 0;
-  const total = expected ?? (notStarted + active + submitted);
-  const share = (value: number) => total > 0 ? (value / total) * 100 : 0;
   const receivedPct = expected ? Math.min(100, Math.round((submitted / expected) * 100)) : null;
+  const ringRadius = 48;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringProgress = expected ? Math.min(1, submitted / expected) : 0;
+  const ringDash = ringCircumference * ringProgress;
   const live = exam.status === 'published' && !exam.resultsPublished;
   const statusTitle = exam.resultsPublished
     ? '成绩已发布'
     : exam.status === 'closed'
       ? '考试已结束'
       : live ? '考试进行中' : '考试准备中';
-  const ringBackground = total > 0
-    ? `conic-gradient(
-        var(--ui-content-tertiary) 0 ${share(notStarted)}%,
-        var(--ui-action-primary) ${share(notStarted)}% ${share(notStarted) + share(active)}%,
-        var(--ui-status-success-accent) ${share(notStarted) + share(active)}% 100%
-      )`
-    : 'var(--ui-surface-subtle)';
-
   return (
     <section className="exam-monitor" aria-label="考试进度">
       <header className="exam-monitor-head">
@@ -60,20 +53,31 @@ export function ExamMonitor({
         <div className="exam-monitor-ring-wrap">
           <div
             className="exam-progress-ring"
-            style={{ background: ringBackground }}
             role="img"
             aria-label={`已收 ${submitted} 份，应考 ${expected ?? '未知'} 人`}
           >
+            <svg className="exam-ring-svg" viewBox="0 0 120 120" aria-hidden>
+              <circle className="exam-ring-track" cx="60" cy="60" r={ringRadius} />
+              {ringProgress > 0 ? (
+                ringProgress >= 0.999 ? (
+                  <circle className="exam-ring-value is-full" cx="60" cy="60" r={ringRadius} />
+                ) : (
+                  <circle
+                    className="exam-ring-value"
+                    cx="60"
+                    cy="60"
+                    r={ringRadius}
+                    strokeDasharray={`${ringDash} ${ringCircumference - ringDash}`}
+                    transform="rotate(-90 60 60)"
+                  />
+                )
+              ) : null}
+            </svg>
             <div className="exam-ring-center">
               <strong>{submitted}{expected != null ? <span>/{expected}</span> : null}</strong>
               <small>已收试卷</small>
               {receivedPct != null ? <em>{receivedPct}%</em> : null}
             </div>
-          </div>
-          <div className="exam-ring-legend" aria-hidden>
-            <span><i className="is-waiting" />未开始</span>
-            <span><i className="is-active" />答题中</span>
-            <span><i className="is-done" />已交卷</span>
           </div>
         </div>
 
