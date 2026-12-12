@@ -131,7 +131,7 @@ export function QuestionCreator({
     } else if (type === 'truefalse') {
       answer = { kind: 'bool', value: truth };
     } else if (type === 'fill') {
-      const parsed = blanks.map((blank) => blank.split(/[\/|｜]/).map((item) => item.trim()).filter(Boolean));
+      const parsed = blanks.map((blank) => blank.split(/[/|｜]/).map((item) => item.trim()).filter(Boolean));
       if (parsed.some((blank) => !blank.length)) { setError('请填写每个空的参考答案。'); return; }
       answer = { kind: 'fill', blanks: parsed };
     } else if (type === 'short') {

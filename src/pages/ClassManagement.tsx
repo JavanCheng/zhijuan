@@ -99,7 +99,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
       setLoadFailed(true);
       void message.error({ key: 'teacher-roster-load', content: err instanceof Error ? err.message : '加载失败' });
     }
-  }, [message]);
+  }, [base, message]);
 
   useEffect(() => {
     let active = true;

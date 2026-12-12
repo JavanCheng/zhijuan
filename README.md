@@ -144,9 +144,10 @@
 
 ### 环境要求
 
-- Node.js **22+**（当前开发验证版本 22.23.5）
+- Node.js **22.23.5+**（`.nvmrc` 与 `package.json` 的 `engines` 已锁定；Node 20 无法运行 `node:sqlite`）
 - pnpm **10+**
 - Windows / macOS / Linux 均可；`runtime/` 被 `.gitignore` 忽略，重新 clone 后需自行放置内置 Python，或直接使用系统 Python / 设置 `PYTHON_BIN`
+- `xlsx@0.20.3` 从 SheetJS 官方 CDN 安装，首次 `pnpm install` 需能访问 `cdn.sheetjs.com`
 
 ### 启动
 
@@ -175,7 +176,7 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 
 | 角色 | 登录方式 | 密码 | 说明 |
 | --- | --- | --- | --- |
-| 管理员 | `admin` | `yby19980523` | 首次启动自动创建，右上角显示 `Admin`；负责教师账号、全校班级与学生名册 |
+| 管理员 | `admin` | `yby19980523` | 首次启动自动创建，右上角显示 `Admin`；负责教师账号、全校班级与学生名册。**首次登录后请在账户菜单修改密码** |
 | 教师 | 手机号 | 手机号（初始） | 由管理员在「教师账号」中创建，教师不能自行注册 |
 | 学生 | 姓名 + 学号 | 无 | 管理员导入名册或手动添加后，名册中的学生可登录；系统不再内置演示学生 |
 
@@ -220,7 +221,7 @@ pnpm dev       # Vite :5173（/api 代理到 :8787）+ tsx watch
 - 停用 / 启用：停用后教师无法登录，历史考试与成绩保留；可随时恢复。
 - 删除教师：仅「无考试且无试卷资产」的账号可删除。名下有考试或试卷资产时，请用「停用」保留数据；删除账号时会解除其教学资源的上传者关联，但保留资源。
 - 批量操作：勾选多位教师后可批量启用或停用；不支持批量删除。
-- 默认密码可在列表中点眼睛查看；教师自行修改的密码只保存哈希，管理员不能查看，只能重置为当前手机号。教师登录后可从右上角账户菜单修改密码（8–128 字符，不能与当前密码或手机号相同）。
+- 默认密码可在列表中点眼睛查看；教师自行修改的密码只保存哈希，管理员不能查看，只能重置为当前手机号。教师和管理员都可以从右上角账户菜单修改自己的密码（8–128 字符，不能与当前密码或手机号相同）。
 
 ### 班级与学生资产（管理员）
 
@@ -451,11 +452,11 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 
 当前是**可信内网 / 教学环境**模式：进程级隔离 + 超时 + 临时目录 + 输出上限。
 
-- 子进程**继承服务进程的环境变量**（目前未做清洗），也**没有**容器级隔离、网络隔离与内存硬限制；`CodeSpec.memoryLimitMb` 只是预留字段，执行器暂未强制。
+- 子进程使用**环境变量白名单**（只传 `PATH` / 临时目录 / 编码等运行所需变量），不再透传服务端配置或密钥；但仍是**同用户、无容器 / 网络 / 内存硬隔离**，`CodeSpec.memoryLimitMb` 只是预留字段，执行器暂未强制。
 - 服务进程与执行进程同用户，学生代码理论上可以读取 `data/app.db`、`data/.secret` 等文件。
 - 适用：机房内、有监考、无外网的学生作答。
 - 不适用：公网暴露、不可信代码来源。
-- 升级路径：在启动子进程前清洗环境变量并设置目录黑名单，或实现 `CodeRunner` 的 Docker 适配器（`--network none --read-only --memory 256m --pids-limit 64`），业务层无需改动。
+- 升级路径：设置目录黑名单、限制网络与内存，或实现 `CodeRunner` 的 Docker 适配器（`--network none --read-only --memory 256m --pids-limit 64`），业务层无需改动。
 
 ---
 
@@ -465,33 +466,33 @@ pnpm exec tsx scripts/test-import.ts "试卷.docx" "参考答案.docx"
 zhijuan/
 ├─ server/                     # Fastify + TypeScript 后端
 │  ├─ index.ts                 # 启动、静态托管、SPA 兜底、错误处理
-│  ├─ db.ts                    # SQLite schema、老库迁移、默认管理员、查询辅助
+│  ├─ db.ts                    # SQLite schema、版本化一次性迁移、默认管理员、查询辅助
 │  ├─ auth.ts / password.ts    # 会话 Cookie、scrypt 口令
 │  ├─ http.ts                  # 角色守卫、考试归属校验、审计
-│  ├─ exam-lifecycle.ts        # 发布名单快照、进度统计、收卷排队、复核条件
+│  ├─ exam-lifecycle.ts        # 发布名单快照、批量进度、收卷排队、服务端时长
 │  ├─ serialize.ts             # 行 → DTO
 │  ├─ papers.ts                # 试卷资产：快照、版本、使用记录、从资产建考试
 │  ├─ resources.ts             # 教学资源：内置模板登记、文件读取
 │  ├─ media.ts                 # 题目图片：data URI 提取、内容哈希落盘
 │  ├─ ai.ts                    # 教师 AI 配置：加密存储、连接测试、统一模型调用
+│  ├─ grading/                 # 评分 worker、AI 初评、待复核口径
 │  ├─ import/docx.ts           # Word 解析（模板格式 + 格式分发）
 │  ├─ import/paper.ts          # 真实试卷格式解析（综合题材料 + 参考答案合并）
 │  ├─ import/ai-paper.ts       # AI 试卷录入：文本 → 模型 → 校验后的预览
 │  ├─ import/html.ts           # mammoth → HTML 块 的公共工具
 │  ├─ import/students.ts       # Excel / CSV 学生名册解析与模板生成
 │  ├─ import/type-map.ts       # 题型 / 语言 / 缺省分值映射
-│  ├─ runner/run.ts            # Python / Node 执行器
-│  ├─ grading/worker.ts        # 评分队列 worker
-│  ├─ grading/ai-grade.ts      # 主观题 AI 初评
-│  ├─ grading/review.ts        # 待人工复核 / 未定分统一口径
+│  ├─ runner/run.ts            # Python / Node 执行器（环境变量白名单）
 │  └─ routes/                  # auth / admin / teacher / classes / analytics / papers / resources / media / ai / ai-import / student
 ├─ shared/                     # 前后端共用类型与纯函数判分
 │  ├─ types.ts
 │  ├─ grading.ts
+│  ├─ exam-time.ts             # 考试截止时间纯函数
 │  ├─ ai.ts
 │  └─ roster-preview.ts        # 名册预检结果类型
 ├─ src/                        # React 前端
-│  ├─ main.tsx / App.tsx       # 入口、路由与三端工作台壳
+│  ├─ main.tsx / App.tsx       # 入口、路由与三端工作台壳（页面级懒加载）
+│  ├─ ErrorBoundary.tsx        # 顶层渲染错误恢复
 │  ├─ auth.tsx / api.ts        # 会话上下文、fetch 封装
 │  ├─ theme.ts / tokens.css    # 设计令牌与 antd 主题映射
 │  ├─ appearance.tsx           # 浅色 / 深色 / 跟随系统
@@ -505,6 +506,8 @@ zhijuan/
 │  ├─ ui.tsx / format.ts       # 页面壳、TableSurface 等通用组件与展示格式化
 │  └─ styles.css / components.css / workspace.css / */*.css
 ├─ scripts/                    # 模板生成、解析自检、演示数据、接口 / 浏览器自检
+├─ tests/                      # 判分、名册、时长、密码等纯函数单测
+├─ .github/workflows/          # CI：Node 22.23.5 上 check + build + 临时库自检
 ├─ templates/                  # 题目模板 + 真实试卷样例（试卷 / 参考答案）
 ├─ docs/                       # 架构、Word 语法、UI 规范与截图
 ├─ public/                     # favicon、本地字体及许可
@@ -523,7 +526,10 @@ zhijuan/
 | `pnpm dev` | 开发模式（Vite 5173 + API 8787） |
 | `pnpm build` | 构建前端到 `dist/` |
 | `pnpm start` | 生产模式单端口启动（默认 8787） |
-| `pnpm typecheck` | TypeScript 全量类型检查（前端 + 后端 + shared） |
+| `pnpm typecheck` | TypeScript 全量类型检查（前端 + 后端 + shared + tests） |
+| `pnpm lint` | Oxlint 静态检查（TypeScript / React / import / Node 规则） |
+| `pnpm test` | Node 内置测试运行器跑 `tests/` 下的纯函数回归 |
+| `pnpm check` | 依次执行 typecheck、lint、test（CI 使用） |
 | `pnpm template` | 重新生成 Word 模板（需 python-docx） |
 | `pnpm import:test` | 只测 Word 解析（打印每题解析结果） |
 | `pnpm ai:check` | AI 配置自检：四种协议的地址拼装与连接测试、加密落库、错误 Key、按教师隔离（内置 mock，不访问外网） |
@@ -545,7 +551,7 @@ zhijuan/
 | `pnpm smoke` | 接口级端到端冒烟（需服务运行中；Windows PowerShell 或 `pwsh`） |
 | `pwsh scripts/demo-setup.ps1` | 为演示教师生成一场示例考试（已有考试则跳过，需服务运行中） |
 
-多层自检覆盖不同风险：`pnpm typecheck` 管类型；`pnpm import:test` 管 Word 解析（模板格式与真实试卷格式都覆盖）；`node scripts/e2e-real-paper.mjs` 管真实卷录入与部分分判分；`pnpm ai:check` 管 AI 配置加密与连接测试；`pnpm ai:import-check` 管 AI 录入的 JSON 校验、预览不写库与确认入库；`pnpm ai:grading-check` 管自动定分、主观题 AI 初评与失败回退；`pnpm smoke` 管接口、判分链路与看板接口；`node scripts/ui-check.mjs` 用真实浏览器跑完「发布 → 作答 → 自动评分 → 人工改分 → 发布成绩」并截图；`node scripts/analytics-check.mjs` 管双登录入口、班级与学生、看板图表、筛选、学生画像与移动端布局。
+多层自检覆盖不同风险：`pnpm check` 管类型、静态检查与纯函数回归；`pnpm typecheck` 管类型；`pnpm import:test` 管 Word 解析（模板格式与真实试卷格式都覆盖）；`node scripts/e2e-real-paper.mjs` 管真实卷录入与部分分判分；`pnpm ai:check` 管 AI 配置加密与连接测试；`pnpm ai:import-check` 管 AI 录入的 JSON 校验、预览不写库与确认入库；`pnpm ai:grading-check` 管自动定分、主观题 AI 初评与失败回退；`pnpm smoke` 管接口、判分链路与看板接口；`node scripts/ui-check.mjs` 用真实浏览器跑完「发布 → 作答 → 自动评分 → 人工改分 → 发布成绩」并截图；`node scripts/analytics-check.mjs` 管双登录入口、班级与学生、看板图表、筛选、学生画像与移动端布局。
 
 > 浏览器类脚本依赖本机安装的 Microsoft Edge（`playwright-core` 不下载浏览器）。除 `ui-design-check.mjs`（只启动 Vite）外，其余需要 `pnpm build` 并确认对应端口未被占用。
 
@@ -557,6 +563,7 @@ zhijuan/
 | `HOST` | `0.0.0.0` | 监听地址（局域网访问需要） |
 | `DATA_DIR` | `./data` | SQLite、密钥、图片与资源目录 |
 | `PYTHON_BIN` | 自动探测 | 指定 Python 可执行文件 |
+| `LOG_LEVEL` | `info` | 服务端日志级别；请求日志会脱敏 Cookie / Authorization |
 | `ZHIJUAN_BASE` | `http://127.0.0.1:8787` | `smoke.ps1` / `demo-setup.ps1` / `ui-check.mjs` 访问的服务地址（便于对临时端口做自检） |
 
 ---
@@ -572,11 +579,13 @@ zhijuan/
 | POST | `/api/auth/admin/login` | 管理员登录（账号 + 密码） |
 | POST | `/api/auth/teacher/login` | 教师登录（手机号 / 账号 + 密码） |
 | POST | `/api/auth/student/login` | 学生登录（姓名 + 学号，仅名册中且启用） |
-| POST | `/api/auth/teacher/change-password` | 教师修改密码（校验当前密码） |
+| POST | `/api/auth/change-password` | 教师 / 管理员修改自己的密码（校验当前密码） |
+| POST | `/api/auth/teacher/change-password` | 教师修改密码兼容别名（仅教师） |
+| POST | `/api/auth/admin/change-password` | 管理员修改密码兼容别名（仅管理员） |
 | POST | `/api/auth/logout` | 退出 |
 | GET | `/api/auth/me` | 当前用户 |
 | GET | `/api/auth/runtime` | 代码运行时状态（教师 / 管理员） |
-| GET | `/api/health` | 健康检查（含运行时状态） |
+| GET | `/api/health` | 健康检查（数据库连通性 + 运行时状态） |
 
 ### 管理员
 
@@ -669,29 +678,29 @@ zhijuan/
 
 ## 11. 已知限制
 
-- **代码执行没有容器隔离、网络隔离与内存硬限制**：子进程继承服务进程环境变量，且与服务同用户，可信内网之外不要部署。这是当前最高优先级的加固项。
+- **代码执行没有容器隔离、网络隔离与内存硬限制**：子进程已清洗环境变量，但仍与服务同用户，可信内网之外不要部署。这是当前最高优先级的剩余加固项。
 - 单进程部署，未做并发压测；评分 worker 串行执行（一个测试点跑完再下一个），代码题多时评分会排队。
-- 没有接口限流、登录失败锁定与验证码；公网部署前需要额外防护。
+- 登录接口按「IP + 接口 + 登录身份」限流（管理员 / 教师 12 次 / 15 分钟，学生 40 次 / 5 分钟），机房共享出口 IP 不会互相挤占额度，但还没有账号锁定与验证码；公网部署前需要额外防护。
 - 题目内容仍以 Word / AI 录入为主，在线编辑覆盖题干、解析、分值、选项、答案与图片；代码测试点、大题结构和题型本身不能在线改。
 - 已有人提交的考试禁止重新录入、删题或改题型相关字段；避免历史成绩与当前试卷不一致。
 - 多选题只支持「全对得分」或「漏选每个扣 X 分」，不支持「选对部分按比例得分」。
 - 主观题默认由 AI 初评；AI 调用失败或未配置模型时自动回退为人工评分，不会把失败当成 0 分发布。
 - AI 录入依赖教师配置的模型，输出质量受模型能力影响；只处理文本（不支持扫描件 / PDF 直读），文本上限 24,000 字，录入前必须逐题核对。
 - 学生登录采用「姓名 + 学号」课堂信任模式，没有独立密码；公网部署前应增加密码、验证码或统一身份认证。
-- 名册导入支持 `.xlsx / .xls / .csv`，单文件 ≤ 10MB、≤ 5000 行；不包含照片、家长联系方式等字段。
+- 名册导入支持 `.xlsx / .xls / .csv`（CSV 支持 UTF-8 / BOM，必要时按 GBK 重试），单文件 ≤ 10MB、≤ 5000 行；不包含照片、家长联系方式等字段。
 - 已有作答记录的学生无法直接物理删除，会转为停用并保留历史成绩；可在名册中恢复。
-- 管理员目前只有内置 `admin` 一个账号，界面暂不支持新增管理员或修改管理员密码。
+- 管理员目前只有内置 `admin` 一个账号，界面暂不支持新增管理员；已支持管理员修改自己的密码。
 - 教师账号暂不支持批量导入，需要管理员逐个新增；手机号是教师唯一登录标识，不支持一个手机号对应多个教师。
 - 学情看板只统计已完成评分（`graded`）的答卷，含自动分、AI 初评分与教师改分；趋势图最多取最近 8 场考试。
 - 发布考试时会把应考名单**快照**到 `exam_participants`：发布后新增或调班的学生不会自动加入本场考试；未带发布范围的历史考试对所有启用学生可见。
 - 考试按「应考名单」控制可见性，不支持按学生单独加考、补考或延长时长。
 - 成绩导出只有看板 CSV，暂无 Excel 导出；试卷已按版本沉淀为资产，但跨试卷的题库标签与自动组卷仍在路线中。
-- 倒计时到点自动提交依赖学生页面仍打开；服务端只在提交时校验 `end_at`（留 60 秒容差），不强制校验「开始时间 + 时长」。
+- 倒计时到点自动提交依赖学生页面仍打开；服务端在取卷、保存草稿、提交时都会校验「开始时间 + 时长」与 `end_at` 的较早者（留 60 秒网络宽限）。
 - 未启用 HTTPS；局域网内认证 Cookie 明文传输（内网场景可接受，公网需加 TLS）。
 
 ## 12. 后续路线
 
-1. 代码沙箱加固：启动子进程前清洗环境变量、设置目录黑名单、限制网络与内存；再评估 Docker 隔离（`--network none`、只读根、内存/CPU/PID 限制）。
+1. 代码沙箱加固：在已清洗环境变量的基础上，设置目录黑名单、限制网络与内存；再评估 Docker 隔离（`--network none`、只读根、内存/CPU/PID 限制）。
 2. 成绩 Excel 导出、题库标签与自动组卷、按班发布后的补考 / 单独授权。
 3. 学生登录增加密码 / 验证码 / 统一身份认证，并支持二维码或名单链接登录。
 4. 题目在线编辑补齐代码测试点、大题结构与题型；支持更多题型（如连线、排序）。

@@ -2,11 +2,24 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { all, get, nowIso, run, tx } from '../db.ts';
 import { HttpError, requireStudent } from '../http.ts';
-import { examSummary, loadQuestions, loadSections, loadTestCases, parseJson, type ExamRow } from '../serialize.ts';
+import { examSummary, loadQuestions, loadSections, loadTestCases, parseJson, toQuestionStudent, type ExamRow } from '../serialize.ts';
 import { hasAudienceAccess, queueSubmission, studentCanAccess } from '../exam-lifecycle.ts';
-import type { AnswerSpec, QuestionStudent, StudentAnswer } from '../../shared/types.ts';
+import type { AnswerSpec, StudentAnswer } from '../../shared/types.ts';
+import { examDeadline } from '../../shared/exam-time.ts';
 
-const draftSchema = z.object({ answers: z.record(z.string(), z.any()) });
+const studentAnswerSchema = z.object({
+  key: z.string().max(64).optional(),
+  keys: z.array(z.string().max(64)).max(200).optional(),
+  value: z.boolean().optional(),
+  blanks: z.array(z.string().max(4_000)).max(200).optional(),
+  text: z.string().max(20_000).optional(),
+  language: z.string().max(40).optional(),
+  code: z.string().max(100_000).optional(),
+}).strict();
+
+const draftSchema = z.object({
+  answers: z.record(z.string(), studentAnswerSchema.nullable()),
+}).refine((value) => Object.keys(value.answers).length <= 300, '答题数量异常');
 
 interface SubmissionRow {
   id: number;
@@ -23,12 +36,18 @@ function loadExam(examId: number): ExamRow {
   return exam;
 }
 
-function deadlineOf(exam: ExamRow, startedAt: string): string | null {
-  const start = new Date(startedAt).getTime();
-  const byDuration = start + exam.duration_min * 60_000;
-  const byEnd = exam.end_at ? new Date(exam.end_at).getTime() : null;
-  const value = byEnd ? Math.min(byDuration, byEnd) : byDuration;
-  return new Date(value).toISOString();
+function deadlineOf(exam: ExamRow, startedAt: string): string {
+  return examDeadline(startedAt, exam.duration_min, exam.end_at);
+}
+
+/** 允许 60 秒网络/时钟宽限；超过后服务端拒绝继续保存或提交。 */
+const DEADLINE_GRACE_MS = 60_000;
+
+function assertBeforeDeadline(exam: ExamRow, submission: SubmissionRow, action: string): void {
+  const deadline = new Date(deadlineOf(exam, submission.started_at)).getTime();
+  if (Number.isFinite(deadline) && Date.now() > deadline + DEADLINE_GRACE_MS) {
+    throw new HttpError(409, `考试时间已结束，不能再${action}`);
+  }
 }
 
 function loadSubmissionOwned(studentId: number, submissionId: number): { sub: SubmissionRow; exam: ExamRow } {
@@ -100,6 +119,8 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       sub = get<SubmissionRow>('SELECT * FROM submissions WHERE id = ?', res.lastInsertRowid)!;
     }
 
+    if (sub.status === 'in_progress') assertBeforeDeadline(exam, sub, '继续作答');
+
     const questions = loadQuestions(exam.id);
     const cases = loadTestCases(exam.id);
     const answerRows = all<{ question_id: number; raw_json: string | null }>(
@@ -112,33 +133,8 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       if (raw) answers[String(row.question_id)] = raw;
     }
 
-    const dto: QuestionStudent[] = questions.map((q) => {
-      const answerSpec = parseJson<AnswerSpec | null>(q.answer_json, null);
-      const codeSpec = parseJson<{ languages: string[]; starterCode: string; timeLimitMs: number } | null>(
-        q.code_spec_json,
-        null,
-      );
-      return {
-        id: q.id,
-        seq: q.seq,
-        type: q.type,
-        stemHtml: q.stem_html,
-        score: q.score,
-        options: parseJson(q.options_json, []),
-        blanks: answerSpec?.kind === 'fill' ? answerSpec.blanks.length : 0,
-        codeSpec: codeSpec
-          ? { languages: codeSpec.languages, starterCode: codeSpec.starterCode, timeLimitMs: codeSpec.timeLimitMs }
-          : null,
-        sampleCases: (cases.get(q.id) ?? [])
-          .filter((c) => c.visible || c.score <= 0)
-          .map((c) => ({
-            stdin: c.stdin,
-            expectedStdout: c.expectedStdout,
-            label: c.score <= 0 ? '样例' : '公开测试点',
-          })),
-        sectionIndex: q.section_index ?? null,
-      };
-    });
+    // 学生 DTO 统一走 serialize.ts 的安全裁剪；不要在这里另写一套字段，避免漏下发答案。
+    const dto = questions.map((q) => toQuestionStudent(q, cases.get(q.id) ?? []));
 
     return {
       exam: {
@@ -161,10 +157,12 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.put('/student/submissions/:id/draft', async (req) => {
+  // 草稿请求只允许单题答案，避免把 55 MB 全局 body limit 变成学生可写的无限 JSON。
+  app.put('/student/submissions/:id/draft', { bodyLimit: 4 * 1024 * 1024 }, async (req) => {
     const user = requireStudent(req);
     const { sub, exam } = loadSubmissionOwned(user.id, Number((req.params as { id: string }).id));
     if (exam.status !== 'published' || sub.status !== 'in_progress') throw new HttpError(409, '考试已结束或试卷已提交，不能再保存');
+    assertBeforeDeadline(exam, sub, '保存答案');
 
     const parsed = draftSchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, '答案格式不合法');
@@ -173,17 +171,19 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       all<{ id: number }>('SELECT id FROM questions WHERE exam_id = ?', sub.exam_id).map((r) => r.id),
     );
 
-    for (const [qid, raw] of Object.entries(parsed.data.answers)) {
-      const id = Number(qid);
-      if (!validIds.has(id)) continue;
-      run(
-        `INSERT INTO answers (submission_id, question_id, raw_json) VALUES (?, ?, ?)
-         ON CONFLICT(submission_id, question_id) DO UPDATE SET raw_json = excluded.raw_json`,
-        sub.id,
-        id,
-        JSON.stringify(raw ?? null),
-      );
-    }
+    tx(() => {
+      for (const [qid, raw] of Object.entries(parsed.data.answers)) {
+        const id = Number(qid);
+        if (!validIds.has(id)) continue;
+        run(
+          `INSERT INTO answers (submission_id, question_id, raw_json) VALUES (?, ?, ?)
+           ON CONFLICT(submission_id, question_id) DO UPDATE SET raw_json = excluded.raw_json`,
+          sub.id,
+          id,
+          JSON.stringify(raw ?? null),
+        );
+      }
+    });
     return { ok: true, savedAt: nowIso() };
   });
 
@@ -196,9 +196,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       return { ok: true, status: sub.status, alreadySubmitted: true };
     }
     if (exam.status !== 'published') throw new HttpError(409, '考试已结束，无法提交');
-    if (exam.end_at && new Date(exam.end_at).getTime() < Date.now() - 60_000) {
-      throw new HttpError(409, '已超过考试结束时间');
-    }
+    assertBeforeDeadline(exam, sub, '提交试卷');
 
     tx(() => queueSubmission(sub.id, exam.id));
     return { ok: true, status: 'grading' };

@@ -29,21 +29,31 @@ export function snapshotAudience(examId: number, audience: ExamAudienceInput): E
   return { type: audience.type, classIds, studentCount: inserted.changes };
 }
 
-/** 按发布快照（若有）或全部应考记录计算进度；无快照时 expected / notStarted 为 null。 */
-export function examLifecycle(exam: ExamRow): { audience: ExamAudience | null; progress: ExamProgress } {
-  const record = get<{ type: 'classes' | 'school'; class_ids_json: string; count: number }>(
-    `SELECT ea.type, ea.class_ids_json, (SELECT COUNT(*) FROM exam_participants ep WHERE ep.exam_id = ea.exam_id) AS count
-     FROM exam_audiences ea WHERE ea.exam_id = ?`, exam.id,
-  );
-  const rows = all<{ status: string; failed: number; review: number }>(
-    `SELECT s.status,
-       (SELECT gt.status = 'failed' FROM grading_tasks gt WHERE gt.submission_id = s.id ORDER BY gt.id DESC LIMIT 1) AS failed,
-       EXISTS (SELECT 1 FROM answers a JOIN questions q ON q.id = a.question_id
-         WHERE a.submission_id = s.id AND a.final_score IS NULL AND ${reviewRequired}) AS review
-     FROM submissions s WHERE s.exam_id = ?`, exam.id,
-  );
-  const expected = record?.count ?? null;
-  const progress: ExamProgress = { expected, notStarted: expected === null ? null : Math.max(0, expected - rows.length), inProgress: 0, submitted: 0, grading: 0, failed: 0, needsReview: 0, finalized: 0 };
+interface ProgressRow {
+  exam_id: number;
+  status: string;
+  failed: number;
+  review: number;
+}
+
+interface AudienceRow {
+  exam_id: number;
+  type: 'classes' | 'school';
+  class_ids_json: string;
+  count: number;
+}
+
+function progressOf(rows: ProgressRow[], expected: number | null): ExamProgress {
+  const progress: ExamProgress = {
+    expected,
+    notStarted: expected === null ? null : Math.max(0, expected - rows.length),
+    inProgress: 0,
+    submitted: 0,
+    grading: 0,
+    failed: 0,
+    needsReview: 0,
+    finalized: 0,
+  };
   for (const row of rows) {
     if (row.status === 'in_progress') progress.inProgress++;
     else if (row.status !== 'discarded') {
@@ -55,10 +65,61 @@ export function examLifecycle(exam: ExamRow): { audience: ExamAudience | null; p
       else progress.grading++;
     }
   }
-  const audience: ExamAudience | null = record
-    ? { type: record.type, classIds: JSON.parse(record.class_ids_json) as number[], studentCount: record.count }
-    : exam.status === 'draft' ? null : { type: 'legacy', classIds: [], studentCount: rows.length };
-  return { audience, progress };
+  return progress;
+}
+
+function audienceOf(exam: ExamRow, record: AudienceRow | undefined, submissionCount: number): ExamAudience | null {
+  if (record) {
+    return {
+      type: record.type,
+      classIds: JSON.parse(record.class_ids_json) as number[],
+      studentCount: record.count,
+    };
+  }
+  return exam.status === 'draft' ? null : { type: 'legacy', classIds: [], studentCount: submissionCount };
+}
+
+/**
+ * 批量计算多场考试的发布范围与进度。
+ * 原先列表页对每场考试调用一次 examLifecycle()，会产生 1 + 2N 次查询；
+ * 这里固定两次查询，单场考试也复用同一口径，避免列表和详情算法漂移。
+ */
+export function examLifecycles(exams: ExamRow[]): Map<number, { audience: ExamAudience | null; progress: ExamProgress }> {
+  if (!exams.length) return new Map();
+  const ids = exams.map((exam) => exam.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const records = all<AudienceRow>(
+    `SELECT ea.exam_id, ea.type, ea.class_ids_json,
+       (SELECT COUNT(*) FROM exam_participants ep WHERE ep.exam_id = ea.exam_id) AS count
+     FROM exam_audiences ea WHERE ea.exam_id IN (${placeholders})`,
+    ...ids,
+  );
+  const rows = all<ProgressRow>(
+    `SELECT s.exam_id, s.status,
+       (SELECT gt.status = 'failed' FROM grading_tasks gt WHERE gt.submission_id = s.id ORDER BY gt.id DESC LIMIT 1) AS failed,
+       EXISTS (SELECT 1 FROM answers a JOIN questions q ON q.id = a.question_id
+         WHERE a.submission_id = s.id AND a.final_score IS NULL AND ${reviewRequired}) AS review
+     FROM submissions s WHERE s.exam_id IN (${placeholders})`,
+    ...ids,
+  );
+  const recordByExam = new Map(records.map((record) => [record.exam_id, record]));
+  const rowsByExam = new Map<number, ProgressRow[]>();
+  for (const row of rows) {
+    const list = rowsByExam.get(row.exam_id) ?? [];
+    list.push(row);
+    rowsByExam.set(row.exam_id, list);
+  }
+  return new Map(exams.map((exam) => {
+    const examRows = rowsByExam.get(exam.id) ?? [];
+    const record = recordByExam.get(exam.id);
+    const progress = progressOf(examRows, record?.count ?? null);
+    return [exam.id, { audience: audienceOf(exam, record, examRows.length), progress }];
+  }));
+}
+
+/** 单场考试的生命周期；内部复用批量实现，保证与列表页口径一致。 */
+export function examLifecycle(exam: ExamRow): { audience: ExamAudience | null; progress: ExamProgress } {
+  return examLifecycles([exam]).get(exam.id)!;
 }
 
 /** 转交卷和补齐空答案必须和排队在同一事务中。 */

@@ -1,5 +1,5 @@
 import './analytics.css';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App as AntApp,
@@ -130,6 +130,7 @@ export function TeacherAnalytics() {
   const [meta, setMeta] = useState<AnalyticsMeta | null>(null);
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [dataQuery, setDataQuery] = useState<string | null>(null);
+  const lastFetchKey = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [metaFailed, setMetaFailed] = useState(false);
   const [dataFailed, setDataFailed] = useState(false);
@@ -165,18 +166,22 @@ export function TeacherAnalytics() {
       return;
     }
     let alive = true;
+    // 没有 examId 时先用第一场考试作为默认值发请求；否则会先请求一次无 examId 的分析，
+    // 回填 URL 后 effect 再请求一次，首页打开就白白多跑一遍重查询。
+    const requested = new URLSearchParams(searchParams);
+    if (!requested.get('examId') && meta.exams[0]) requested.set('examId', String(meta.exams[0].id));
+    const requestedQuery = requested.toString();
+    const fetchKey = `${requestedQuery}|${refreshKey}`;
+    if (lastFetchKey.current === fetchKey) return;
     setLoading(true);
-    api<AnalyticsPayload>(`/api/teacher/analytics${queryString ? `?${queryString}` : ''}`)
+    api<AnalyticsPayload>(`/api/teacher/analytics${requestedQuery ? `?${requestedQuery}` : ''}`)
       .then((result) => {
         if (!alive) return;
+        lastFetchKey.current = fetchKey;
         setData(result);
-        setDataQuery(queryString);
+        setDataQuery(requestedQuery);
         setDataFailed(false);
-        if (!searchParams.get('examId')) {
-          const next = new URLSearchParams(searchParams);
-          next.set('examId', String(result.exam.id));
-          setSearchParams(next, { replace: true });
-        }
+        if (!searchParams.get('examId')) setSearchParams(requested, { replace: true });
       })
       .catch((err) => {
         if (!alive) return;

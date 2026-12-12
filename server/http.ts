@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { currentUser, type SessionUser } from './auth.ts';
 import { get, nowIso, run } from './db.ts';
+import type { ExamRow } from './serialize.ts';
 
 export class HttpError extends Error {
   status: number;
@@ -34,19 +35,7 @@ export function requireStudent(req: FastifyRequest): SessionUser {
   return user;
 }
 
-export interface ExamRow {
-  id: number;
-  title: string;
-  description: string;
-  teacher_id: number;
-  status: 'draft' | 'published' | 'closed';
-  duration_min: number;
-  start_at: string | null;
-  end_at: string | null;
-  results_published: number;
-  sections_json: string;
-  created_at: string;
-}
+export type { ExamRow } from './serialize.ts';
 
 export function loadOwnedExam(teacherId: number, examId: number): ExamRow {
   const exam = get<ExamRow>('SELECT * FROM exams WHERE id = ?', examId);

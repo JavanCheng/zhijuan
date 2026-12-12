@@ -227,7 +227,6 @@ function buildClassStats(
 }
 
 function buildTrend(
-  teacherId: number,
   exams: AnalyticsExamOption[],
   classIds: number[],
   studentIds: number[],
@@ -267,7 +266,6 @@ function buildTrend(
 }
 
 function analyticsPayload(
-  teacherId: number,
   exam: ExamRow,
   meta: AnalyticsMeta,
   classIds: number[],
@@ -451,7 +449,7 @@ function analyticsPayload(
     students,
     questions: questionStats,
     typeSummary,
-    trend: buildTrend(teacherId, meta.exams, classIds, studentIds),
+    trend: buildTrend(meta.exams, classIds, studentIds),
     generatedAt: nowIso(),
   };
 }
@@ -611,7 +609,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
     const studentIds = parseIdList(query.studentIds).filter((id) =>
       meta.students.some((student) => student.id === id),
     );
-    return analyticsPayload(user.id, exam, meta, classIds, studentIds);
+    return analyticsPayload(exam, meta, classIds, studentIds);
   });
 
   app.get('/teacher/students/:id/profile', async (req) => {

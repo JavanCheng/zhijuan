@@ -27,6 +27,9 @@ export async function api<T>(path: string, init: { method?: string; body?: Body 
   });
 
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zhijuan:unauthorized'));
+    }
     let message = `请求失败（${res.status}）`;
     try {
       const data = (await res.json()) as { error?: string; message?: string };

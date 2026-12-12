@@ -19,7 +19,6 @@ db.exec('PRAGMA foreign_keys = ON;');
 const all = (sql, ...params) => db.prepare(sql).all(...params);
 const get = (sql, ...params) => db.prepare(sql).get(...params);
 const run = (sql, ...params) => db.prepare(sql).run(...params);
-const nowIso = () => new Date().toISOString();
 
 function mulberry32(seed) {
   let value = seed >>> 0;

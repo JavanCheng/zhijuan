@@ -62,7 +62,6 @@ export function formatStudentAnswer(
 }
 
 export function formatAnswerSpec(
-  type: QuestionType,
   spec: AnswerSpec | null | undefined,
   options: Option[] = [],
 ): string {

@@ -370,7 +370,7 @@ export function parsePaperBlocks(blocks: Block[], docWarnings = 0): PaperParseRe
     if (!first) continue;
 
     // 附录（数字化资源 / 帮助贴士）之后全部忽略，避免被并进最后一题题干
-    if (/^[【\[]/.test(first) && !parseInlineMarker(first)) {
+    if (/^[【[]/.test(first) && !parseInlineMarker(first)) {
       flush();
       ignore = true;
       continue;
@@ -437,7 +437,7 @@ export function parsePaperBlocks(blocks: Block[], docWarnings = 0): PaperParseRe
     if (!current) {
       // 卷首：标题 / 时间说明 / 大题材料
       if (!title) {
-        const candidate = first.replace(/^[【\[]|[】\]]$/g, '').trim();
+        const candidate = first.replace(/^[【[]|[】\]]$/g, '').trim();
         if (
           candidate.length > 0 &&
           candidate.length <= 60 &&
@@ -747,8 +747,8 @@ export function isLegacyTemplate(blocks: Block[]): boolean {
   for (const block of blocks) {
     const first = block.lines[0];
     if (!first) continue;
-    if (/^[\[【]\s*([^\]】]{1,12}?)\s*[\]】]/.test(first)) {
-      const inner = /^[\[【]\s*([^\]】]{1,12}?)\s*[\]】]/.exec(first)![1].replace(/\s+/g, '');
+    if (/^[【[]\s*([^\]】]{1,12}?)\s*[\]】]/.test(first)) {
+      const inner = /^[【[]\s*([^\]】]{1,12}?)\s*[\]】]/.exec(first)![1].replace(/\s+/g, '');
       if (TYPE_ALIASES[inner]) return true;
     }
   }

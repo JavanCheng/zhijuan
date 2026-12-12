@@ -4,7 +4,7 @@ import type { Role } from '../../shared/types.ts';
 import { get, run } from '../db.ts';
 import { hashPassword, verifyPassword } from '../password.ts';
 import { currentUser, type SessionUser } from '../auth.ts';
-import { HttpError, requireTeacher } from '../http.ts';
+import { HttpError, requireUser } from '../http.ts';
 
 const accountLoginSchema = z.object({
   username: z.string().trim().min(1).max(80),
@@ -117,30 +117,42 @@ async function studentLogin(req: FastifyRequest, reply: FastifyReply) {
   return { user: toDto(row) };
 }
 
+async function changePassword(req: FastifyRequest, requiredRole?: 'teacher' | 'admin') {
+  const user = requireUser(req);
+  if (user.role !== 'teacher' && user.role !== 'admin') throw new HttpError(403, '该操作仅教师或管理员可用');
+  if (requiredRole && user.role !== requiredRole) throw new HttpError(403, `该操作仅${requiredRole === 'admin' ? '管理员' : '教师'}可用`);
+  const parsed = z.object({
+    currentPassword: z.string().min(1).max(200),
+    newPassword: z.string().min(8).max(128).refine((value) => value.trim().length > 0),
+  }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, '请输入当前密码，新密码须为 8–128 个字符');
+  const { currentPassword, newPassword } = parsed.data;
+  const row = get<{ password_hash: string; phone: string | null }>(
+    "SELECT password_hash, phone FROM users WHERE id = ? AND role IN ('teacher', 'admin') AND is_active = 1",
+    user.id,
+  );
+  if (!row || !verifyPassword(currentPassword, row.password_hash)) throw new HttpError(400, '当前密码不正确');
+  if (newPassword === currentPassword || (row.phone && newPassword.trim() === row.phone.trim())) {
+    throw new HttpError(400, '新密码不能与当前密码或手机号相同');
+  }
+  if (user.role === 'teacher') {
+    run("UPDATE users SET password_hash = ?, teacher_password_state = 'custom' WHERE id = ? AND role = 'teacher'", hashPassword(newPassword), user.id);
+  } else {
+    run("UPDATE users SET password_hash = ? WHERE id = ? AND role = 'admin'", hashPassword(newPassword), user.id);
+  }
+  return { ok: true };
+}
+
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   // /auth/login 保留为教师登录别名，避免旧脚本失效
-  app.post('/auth/login', teacherLogin);
-  app.post('/auth/admin/login', adminLogin);
-  app.post('/auth/teacher/login', teacherLogin);
-  app.post('/auth/student/login', studentLogin);
-  app.post('/auth/teacher/change-password', async (req) => {
-    const teacher = requireTeacher(req);
-    const parsed = z.object({
-      currentPassword: z.string().min(1).max(200),
-      newPassword: z.string().min(8).max(128).refine((value) => value.trim().length > 0),
-    }).safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, '请输入当前密码，新密码须为 8–128 个字符');
-    const { currentPassword, newPassword } = parsed.data;
-    const row = get<{ password_hash: string; phone: string | null }>(
-      "SELECT password_hash, phone FROM users WHERE id = ? AND role = 'teacher' AND is_active = 1", teacher.id,
-    );
-    if (!row || !verifyPassword(currentPassword, row.password_hash)) throw new HttpError(400, '当前密码不正确');
-    if (newPassword === currentPassword || (row.phone && newPassword.trim() === row.phone.trim())) {
-      throw new HttpError(400, '新密码不能与当前密码或手机号相同');
-    }
-    run("UPDATE users SET password_hash = ?, teacher_password_state = 'custom' WHERE id = ? AND role = 'teacher'", hashPassword(newPassword), teacher.id);
-    return { ok: true };
-  });
+  app.post('/auth/login', { config: { rateLimit: { max: 12, timeWindow: '15 minutes' } } }, teacherLogin);
+  app.post('/auth/admin/login', { config: { rateLimit: { max: 12, timeWindow: '15 minutes' } } }, adminLogin);
+  app.post('/auth/teacher/login', { config: { rateLimit: { max: 12, timeWindow: '15 minutes' } } }, teacherLogin);
+  app.post('/auth/student/login', { config: { rateLimit: { max: 40, timeWindow: '5 minutes' } } }, studentLogin);
+  app.post('/auth/change-password', { config: { rateLimit: { max: 8, timeWindow: '15 minutes' } } }, (req) => changePassword(req));
+  // 保留旧地址，避免已经打开的教师页面或旧脚本失效；旧地址仍只允许对应角色。
+  app.post('/auth/teacher/change-password', { config: { rateLimit: { max: 8, timeWindow: '15 minutes' } } }, (req) => changePassword(req, 'teacher'));
+  app.post('/auth/admin/change-password', { config: { rateLimit: { max: 8, timeWindow: '15 minutes' } } }, (req) => changePassword(req, 'admin'));
 
   app.post('/auth/logout', async (_req, reply) => {
     reply.clearCookie('sid', { path: '/' });

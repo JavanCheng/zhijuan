@@ -54,7 +54,21 @@ export function parseRosterWorkbook(buffer: Buffer): RosterParseResult {
 
   let workbook: XLSX.WorkBook;
   try {
-    workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: false });
+    // CSV 必须按文本解码，否则中文表头会被当成 Latin-1，既不识别「班级/姓名/学号」，
+    // 还会把表头当成第一条学生记录。ZIP（.xlsx）和 OLE（.xls）仍交给 SheetJS 按二进制读取。
+    const isZip = buffer[0] === 0x50 && buffer[1] === 0x4b;
+    const isOle = buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
+    if (!isZip && !isOle) {
+      const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
+      if (!text.includes('\uFFFD')) {
+        workbook = XLSX.read(text, { type: 'string', raw: false, sheetRows: MAX_ROWS + 5 });
+      } else {
+        // 少数 Windows 导出的 CSV 使用 GBK；UTF-8 解码出现替换字符时再按 936 重试。
+        workbook = XLSX.read(buffer, { type: 'buffer', raw: false, codepage: 936, sheetRows: MAX_ROWS + 5 });
+      }
+    } else {
+      workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: false, sheetRows: MAX_ROWS + 5 });
+    }
   } catch (err) {
     return {
       rows,

@@ -261,10 +261,12 @@ async function tick(): Promise<void> {
   }
 }
 
-export function startGradingWorker(): void {
+export function startGradingWorker(): () => void {
   // 服务重启后，把中断的任务重新排队
   run("UPDATE grading_tasks SET status = 'pending' WHERE status = 'running'");
-  setInterval(() => {
-    void tick();
+  const timer = setInterval(() => {
+    // tick 内部已处理单份答卷的失败；这里兜底数据库繁忙等循环级异常，避免 unhandled rejection。
+    void tick().catch((err) => console.error('[grading] worker loop failed:', err));
   }, POLL_MS);
+  return () => clearInterval(timer);
 }

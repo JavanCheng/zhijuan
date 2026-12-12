@@ -196,7 +196,7 @@ function parseKeys(value: unknown): string[] {
     .map((item) => (item.includes(':') || item.includes('：') ? item.split(/[:：]/).slice(1).join(':') : item))
     .join('');
   const letters = cleaned.replace(/[^A-Ha-h]/g, '').toUpperCase();
-  return [...new Set([...letters])];
+  return [...new Set(letters)];
 }
 
 function normalizeBlanks(raw: RawRecord): string[][] {
@@ -556,5 +556,5 @@ export async function extractAiPaperText(buffer: Buffer, filename: string): Prom
   } else {
     throw new HttpError(400, 'AI 录入支持 .docx、.txt、.md');
   }
-  return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
+  return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replaceAll('\u0000', '').trim();
 }

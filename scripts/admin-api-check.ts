@@ -115,6 +115,17 @@ try {
   assert.equal(replaced.statusCode, 200, replaced.body);
   assert.equal(replaced.json<ManagedTeacher>().passwordState, 'default');
   assert.equal((await signIn('13855550197', '13855550197')).statusCode, 200);
+  const adminChange = await api.inject({
+    method: 'POST',
+    url: '/api/auth/admin/change-password',
+    cookies,
+    payload: { currentPassword: 'test-pass', newPassword: 'Admin-new-for-test!' },
+  });
+  assert.equal(adminChange.statusCode, 200, adminChange.body);
+  const oldAdminLogin = await api.inject({ method: 'POST', url: '/api/auth/admin/login', payload: { username: 'test-admin', password: 'test-pass' } });
+  assert.equal(oldAdminLogin.statusCode, 401);
+  const newAdminLogin = await api.inject({ method: 'POST', url: '/api/auth/admin/login', payload: { username: 'test-admin', password: 'Admin-new-for-test!' } });
+  assert.equal(newAdminLogin.statusCode, 200, newAdminLogin.body);
   console.log('Admin API regression checks passed.');
 } finally {
   await api.close();

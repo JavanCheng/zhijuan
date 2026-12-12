@@ -88,7 +88,7 @@ function loadOverview(activeOnly = false): RosterOverview {
     `SELECT u.id, u.name, u.student_no, u.class_id, c.name AS class_name, u.is_active, u.created_at,
        (SELECT COUNT(*) FROM submissions s WHERE s.student_id = u.id) AS submission_count
      FROM users u LEFT JOIN classes c ON c.id = u.class_id
-     WHERE u.role = 'student'
+     WHERE ${activeOnly ? "u.role = 'student' AND u.is_active = 1 AND u.class_id IS NOT NULL" : "u.role = 'student'"}
      ORDER BY c.sort_order, u.student_no, u.id`,
   ).map((row) => ({
     id: row.id,

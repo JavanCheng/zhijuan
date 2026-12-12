@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "oxc",
+    "react",
+    "import",
+    "node"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "builtin": true,
+    "browser": true,
+    "node": true
+  },
+  "rules": {
+    "eslint/no-unused-vars": "error",
+    "eslint/no-console": "off",
+    "import/no-unassigned-import": "off",
+    "react/exhaustive-deps": "warn",
+    "react/react-in-jsx-scope": "off",
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/no-array-index-key": "off"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "data/**",
+    "runtime/**",
+    "audit/**",
+    "shots/**",
+    "templates/**",
+    "public/**"
+  ]
+}

@@ -179,7 +179,22 @@ try {
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?').get(fourth.id).c, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM grading_tasks WHERE submission_id = ?').get(fourthSubmission).c, 0);
   assert.ok(!(await listOf(a2Sid)).some((exam) => exam.id === fourth.id));
-  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布及删除考试。');
+
+  // 服务端时长不是只依赖前端倒计时：超过开始时间 + 时长 + 60 秒宽限后，保存、提交、重新取卷都应拒绝。
+  const fifth = create('超时试卷');
+  await call('PATCH', fifth.tool, teacherSid, 200, { durationMin: 1 });
+  await call('POST', `${fifth.tool}/publish`, teacherSid, 200, { audience: { type: 'classes', classIds: [classA] } });
+  const lateSubmission = await open(fifth.student, a2Sid);
+  run('UPDATE submissions SET started_at = ? WHERE id = ?', new Date(Date.now() - 3 * 60_000).toISOString(), lateSubmission);
+  await call('GET', fifth.student, a2Sid, 409);
+  await call('PUT', `/student/submissions/${lateSubmission}/draft`, a2Sid, 409, { answers: { [fifth.questionId]: { text: '迟交' } } });
+  await call('POST', `/student/submissions/${lateSubmission}/submit`, a2Sid, 409);
+  await call('DELETE', fifth.tool, teacherSid, 200);
+  const listed = (await call('GET', '/teacher/exams', teacherSid, 200)).json<Array<{ id: number; progress: ExamProgress }>>();
+  assert.ok(listed.some((exam) => exam.id === first.id));
+  assert.ok(listed.every((exam) => exam.progress && typeof exam.progress.submitted === 'number'));
+
+  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长与删除考试。');
 } finally {
   await app.close();
   db.close();

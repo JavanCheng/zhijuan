@@ -174,7 +174,7 @@ export function StudentResult() {
                   {question.type !== 'code' ? (
                     <div className="mt-3">
                       <div className="mb-1.5 text-[12px] text-ui-secondary">参考答案</div>
-                      <div className="answer-panel">{formatAnswerSpec(question.type, question.answer, question.options)}</div>
+                      <div className="answer-panel">{formatAnswerSpec(question.answer, question.options)}</div>
                     </div>
                   ) : null}
 

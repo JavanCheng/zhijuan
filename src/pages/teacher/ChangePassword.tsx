@@ -21,7 +21,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError('');
     try {
-      await post('/api/auth/teacher/change-password', { currentPassword, newPassword });
+      await post('/api/auth/change-password', { currentPassword, newPassword });
       form.resetFields();
       void message.success('密码已修改，下次请使用新密码登录');
       onClose();

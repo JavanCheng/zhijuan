@@ -123,7 +123,7 @@ export function TeacherPapers() {
     if ((createFor || versionFor || archiveOpen) && exams === null) void loadExams();
   }, [createFor, versionFor, archiveOpen, exams, loadExams]);
 
-  async function openDetail(id: number) {
+  const openDetail = useCallback(async (id: number) => {
     setDrawerOpen(true);
     setDetailLoading(true);
     try {
@@ -135,14 +135,14 @@ export function TeacherPapers() {
     } finally {
       setDetailLoading(false);
     }
-  }
+  }, [message]);
 
   useEffect(() => {
     if (!data || !deepLinkPaper) return;
     const paperId = Number(deepLinkPaper);
     if (!Number.isInteger(paperId) || selected?.id === paperId) return;
     void openDetail(paperId);
-  }, [data, deepLinkPaper, selected?.id]);
+  }, [data, deepLinkPaper, openDetail, selected?.id]);
 
   async function refreshDetail(id: number) {
     const detail = await api<PaperDetail>(`/api/teacher/papers/${id}`);

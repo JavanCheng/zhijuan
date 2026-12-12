@@ -23,28 +23,31 @@ import { BRAND } from './brand';
 import { useFavicon } from './favicon';
 import { ThemeControl } from './appearance';
 import { AdminLogin, LoginChooser, StudentLogin, TeacherLogin } from './pages/Login';
-import { AdminTeachers } from './pages/admin/Teachers';
-import { AdminClasses } from './pages/admin/Classes';
-import { AdminWorkbenchPage } from './pages/admin/Workbench';
 import { ChangePasswordDialog } from './pages/teacher/ChangePassword';
-import { TeacherHome } from './pages/teacher/Home';
-import { TeacherExam } from './pages/teacher/ExamDetail';
-import { TeacherGrading } from './pages/teacher/Grading';
-import { TeacherSubmission } from './pages/teacher/Submission';
-import { ClassManagement } from './pages/ClassManagement';
-import { TeacherPapers } from './pages/teacher/Papers';
-import { TeacherResources } from './pages/teacher/Resources';
-import { TeacherAiSettings } from './pages/teacher/AiSettings';
-import { StudentHome } from './pages/student/Home';
-import { StudentExam } from './pages/student/Exam';
-import { StudentResult } from './pages/student/Result';
 
-const TeacherAnalytics = lazy(() =>
-  import('./pages/teacher/Analytics').then((module) => ({ default: module.TeacherAnalytics })),
-);
+const AdminTeachers = lazy(() => import('./pages/admin/Teachers').then((module) => ({ default: module.AdminTeachers })));
+const AdminClasses = lazy(() => import('./pages/admin/Classes').then((module) => ({ default: module.AdminClasses })));
+const AdminWorkbenchPage = lazy(() => import('./pages/admin/Workbench').then((module) => ({ default: module.AdminWorkbenchPage })));
+const TeacherHome = lazy(() => import('./pages/teacher/Home').then((module) => ({ default: module.TeacherHome })));
+const TeacherExam = lazy(() => import('./pages/teacher/ExamDetail').then((module) => ({ default: module.TeacherExam })));
+const TeacherGrading = lazy(() => import('./pages/teacher/Grading').then((module) => ({ default: module.TeacherGrading })));
+const TeacherSubmission = lazy(() => import('./pages/teacher/Submission').then((module) => ({ default: module.TeacherSubmission })));
+const TeacherPapers = lazy(() => import('./pages/teacher/Papers').then((module) => ({ default: module.TeacherPapers })));
+const TeacherResources = lazy(() => import('./pages/teacher/Resources').then((module) => ({ default: module.TeacherResources })));
+const TeacherAiSettings = lazy(() => import('./pages/teacher/AiSettings').then((module) => ({ default: module.TeacherAiSettings })));
+const TeacherAnalytics = lazy(() => import('./pages/teacher/Analytics').then((module) => ({ default: module.TeacherAnalytics })));
+const ClassManagement = lazy(() => import('./pages/ClassManagement').then((module) => ({ default: module.ClassManagement })));
+const StudentHome = lazy(() => import('./pages/student/Home').then((module) => ({ default: module.StudentHome })));
+const StudentExam = lazy(() => import('./pages/student/Exam').then((module) => ({ default: module.StudentExam })));
+const StudentResult = lazy(() => import('./pages/student/Result').then((module) => ({ default: module.StudentResult })));
 
 function RouteLoading() {
   return <ContentSkeleton className="page-shell" rows={8} />;
+}
+
+/** 页面级懒加载：工作台壳保持常驻，切换页面时只挂起内容区。 */
+function LazyRoute({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<RouteLoading />}>{children}</Suspense>;
 }
 
 const TEACHER_NAV = [
@@ -201,11 +204,11 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
           </div>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <ThemeControl />
-            <UserMenu name={admin ? 'Admin' : user?.name} subtitle={admin ? '管理员' : '教师'} onLogout={signOut} onChangePassword={admin ? undefined : () => setPasswordOpen(true)} />
+            <UserMenu name={admin ? 'Admin' : user?.name} subtitle={admin ? '管理员' : '教师'} onLogout={signOut} onChangePassword={() => setPasswordOpen(true)} />
           </div>
         </Layout.Header>
         <Layout.Content className={admin ? undefined : 'teacher-workspace-content'}><Outlet /></Layout.Content>
-        {passwordOpen && !admin ? <ChangePasswordDialog onClose={() => setPasswordOpen(false)} /> : null}
+        {passwordOpen ? <ChangePasswordDialog onClose={() => setPasswordOpen(false)} /> : null}
       </Layout>
     </div>
   );
@@ -268,9 +271,9 @@ export function App() {
             </RequireRole>
           }
         >
-          <Route index element={<AdminWorkbenchPage />} />
-          <Route path="teachers" element={<AdminTeachers />} />
-          <Route path="classes" element={<AdminClasses />} />
+          <Route index element={<LazyRoute><AdminWorkbenchPage /></LazyRoute>} />
+          <Route path="teachers" element={<LazyRoute><AdminTeachers /></LazyRoute>} />
+          <Route path="classes" element={<LazyRoute><AdminClasses /></LazyRoute>} />
         </Route>
 
         <Route
@@ -281,19 +284,15 @@ export function App() {
             </RequireRole>
           }
         >
-          <Route index element={<TeacherHome />} />
-          <Route path="analytics" element={
-            <Suspense fallback={<RouteLoading />}>
-              <TeacherAnalytics />
-            </Suspense>
-          } />
-          <Route path="classes" element={<ClassManagement />} />
-          <Route path="papers" element={<TeacherPapers />} />
-          <Route path="resources" element={<TeacherResources />} />
-          <Route path="ai" element={<TeacherAiSettings />} />
-          <Route path="exam/:id" element={<TeacherExam />} />
-          <Route path="exam/:id/grading" element={<TeacherGrading />} />
-          <Route path="submission/:id" element={<TeacherSubmission />} />
+          <Route index element={<LazyRoute><TeacherHome /></LazyRoute>} />
+          <Route path="analytics" element={<LazyRoute><TeacherAnalytics /></LazyRoute>} />
+          <Route path="classes" element={<LazyRoute><ClassManagement /></LazyRoute>} />
+          <Route path="papers" element={<LazyRoute><TeacherPapers /></LazyRoute>} />
+          <Route path="resources" element={<LazyRoute><TeacherResources /></LazyRoute>} />
+          <Route path="ai" element={<LazyRoute><TeacherAiSettings /></LazyRoute>} />
+          <Route path="exam/:id" element={<LazyRoute><TeacherExam /></LazyRoute>} />
+          <Route path="exam/:id/grading" element={<LazyRoute><TeacherGrading /></LazyRoute>} />
+          <Route path="submission/:id" element={<LazyRoute><TeacherSubmission /></LazyRoute>} />
         </Route>
 
         <Route
@@ -304,9 +303,9 @@ export function App() {
             </RequireRole>
           }
         >
-          <Route index element={<StudentHome />} />
-          <Route path="exam/:id" element={<StudentExam />} />
-          <Route path="result/:id" element={<StudentResult />} />
+          <Route index element={<LazyRoute><StudentHome /></LazyRoute>} />
+          <Route path="exam/:id" element={<LazyRoute><StudentExam /></LazyRoute>} />
+          <Route path="result/:id" element={<LazyRoute><StudentResult /></LazyRoute>} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

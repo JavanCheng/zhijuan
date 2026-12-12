@@ -112,7 +112,7 @@ export function TeacherGrading() {
     setRows(null);
     let active = true;
     void load(() => active);
-    return () => { active = false; request.current++; };
+    return () => { active = false; };
   }, [load]);
 
   useEffect(() => {

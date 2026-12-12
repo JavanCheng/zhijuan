@@ -32,6 +32,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener('zhijuan:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('zhijuan:unauthorized', onUnauthorized);
+  }, []);
+
+  useEffect(() => {
     api<{ user: User }>('/api/auth/me')
       .then((data) => setUser(data.user))
       .catch(() => setUser(null))

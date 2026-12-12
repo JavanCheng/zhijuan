@@ -14,9 +14,9 @@ import type {
 } from '../../shared/types.ts';
 
 function matchHeader(line: string): { type: QuestionType; rest: string } | null {
-  const idx = line.search(/[\[【]/);
+  const idx = line.search(/[【[]/);
   if (idx < 0 || idx > 24) return null;
-  const m = /^[\[【]\s*([^\]】]{1,12}?)\s*[\]】]\s*([\s\S]*)$/.exec(line.slice(idx));
+  const m = /^[【[]\s*([^\]】]{1,12}?)\s*[\]】]\s*([\s\S]*)$/.exec(line.slice(idx));
   if (!m) return null;
   const type = TYPE_ALIASES[m[1].replace(/\s+/g, '')];
   if (!type) return null;
@@ -331,7 +331,7 @@ export function parseLegacyBlocks(blocks: Block[], warningCount = 0): ImportResu
       if (!title) {
         const text = lines[0].trim();
         if (text && text.length <= 60 && !/^(说明|使用|填写|注意)[:：]/.test(text)) {
-          title = text.replace(/^[【\[]|[】\]]$/g, '').trim();
+          title = text.replace(/^[【[]|[】\]]$/g, '').trim();
         }
       }
       continue;

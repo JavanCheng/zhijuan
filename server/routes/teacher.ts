@@ -8,7 +8,7 @@ import { examSummary, loadQuestions, loadSections, loadTestCases, parseJson, toQ
 import { sanitize, stripTags } from '../import/html.ts';
 import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
-import { examLifecycle, queueSubmission, snapshotAudience } from '../exam-lifecycle.ts';
+import { examLifecycle, examLifecycles, queueSubmission, snapshotAudience } from '../exam-lifecycle.ts';
 import { reviewRequired } from '../grading/review.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
@@ -110,8 +110,9 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
         (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count
        FROM exams e WHERE e.teacher_id = ? ORDER BY e.created_at DESC, e.id DESC`, user.id,
     );
+    const lifecycles = examLifecycles(rows);
     return rows.map((row): ExamListItemTeacher => {
-      const lifecycle = examLifecycle(row);
+      const lifecycle = lifecycles.get(row.id)!;
       const { progress } = lifecycle;
       return {
         ...examSummary(row, { totalScore: row.total_score, questionCount: row.question_count }),

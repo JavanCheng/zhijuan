@@ -59,7 +59,7 @@ function previewAnswerSummary(question: ParsedQuestion): string {
   if (question.type === 'code') {
     return `代码题 · ${question.testCases.length} 个测试点`;
   }
-  const answer = formatAnswerSpec(question.type, question.answer, question.options).replace(/\n/g, ' · ');
+  const answer = formatAnswerSpec(question.answer, question.options).replace(/\n/g, ' · ');
   const compact = answer.length > 90 ? `${answer.slice(0, 90)}…` : answer;
   return `${question.options.length ? `${question.options.length} 个选项 · ` : ''}答案：${compact}`;
 }
@@ -100,7 +100,7 @@ function PreviewQuestionDetails({ question }: { question: ParsedQuestion }) {
 
       <div>
         <div className="question-preview-label">答案</div>
-        <div className="question-preview-answer">{formatAnswerSpec(question.type, question.answer, question.options)}</div>
+        <div className="question-preview-answer">{formatAnswerSpec(question.answer, question.options)}</div>
       </div>
 
       {question.explanationHtml ? (

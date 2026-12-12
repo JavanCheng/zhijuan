@@ -17,7 +17,10 @@ pnpm install
 pnpm dev          # Vite :5173 + tsx watch :8787
 pnpm build        # 前端构建到 dist/
 pnpm start        # 生产模式，默认 8787
-pnpm typecheck    # 前端 + 后端 + shared 全量类型检查
+pnpm typecheck    # 前端 + 后端 + shared + tests 全量类型检查
+pnpm lint         # Oxlint 静态检查
+pnpm test         # Node 内置测试运行器（tests/）
+pnpm check        # typecheck + lint + test
 ```
 
 自检脚本按「是否需要服务运行 / 是否需要构建 / 是否使用临时库」区分，详见第 8 节。不要用生产 `data/app.db` 跑会改数据的演示脚本。
@@ -27,32 +30,35 @@ pnpm typecheck    # 前端 + 后端 + shared 全量类型检查
 ```text
 server/                 后端（Fastify）
   index.ts              启动、静态托管、SPA 兜底、错误处理、路由注册
-  db.ts                 schema、ensureColumn 迁移、默认管理员、查询辅助、旧演示数据清理
+  db.ts                 schema、ensureColumn / user_version 一次性迁移、默认管理员、查询辅助
   auth.ts / password.ts 签名 Cookie 会话、scrypt 口令
   http.ts               角色守卫、考试归属校验、audit()
-  exam-lifecycle.ts     发布名单快照、进度统计、收卷排队
+  exam-lifecycle.ts     发布名单快照、批量进度统计、收卷排队、服务端时长校验
   serialize.ts          DB 行 → 教师/学生 DTO（`toQuestionTeacher` / `toQuestionStudent`）
   papers.ts             试卷资产：内容快照、版本、使用记录、从资产建考试
   resources.ts          内置教学资源登记、文件读取
   media.ts              data URI 图片外置、内容哈希落盘
   ai.ts                 AI 配置加解密、连接测试、callTeacherModel
   import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷录入）、html、students、type-map
-  runner/run.ts         子进程执行器（Python / Node）
+  runner/run.ts         子进程执行器（Python / Node，环境变量白名单）
   grading/worker.ts     400ms 轮询评分队列、自动定分、AI 初评调度
   grading/ai-grade.ts   主观题 AI 初评：提示词、JSON 校验、失败回退
   grading/review.ts     待人工复核 / 未定分的统一 SQL 口径
   routes/               auth admin teacher classes analytics papers resources media ai ai-import student
-shared/                 前后端共享：types.ts、grading.ts、ai.ts、roster-preview.ts
+shared/                 前后端共享：types.ts、grading.ts、exam-time.ts、ai.ts、roster-preview.ts
 src/                    React 前端
-  App.tsx               路由与三端工作台壳
-  auth.tsx / api.ts     会话上下文、fetch 封装
+  App.tsx               路由与三端工作台壳（页面级懒加载）
+  auth.tsx / api.ts     会话上下文、fetch 封装（401 统一失效）
+  ErrorBoundary.tsx     顶层渲染错误恢复
   theme.ts / tokens.css 设计令牌与 antd 主题映射
   appearance.tsx        浅色 / 深色 / 跟随系统
   ui.tsx / format.ts    页面壳、通用组件、展示格式化
   pages/{Login,admin,teacher,student}
 scripts/                解析自检、演示数据、接口与浏览器回归
+tests/                  纯函数单测（判分、名册解析、时长、密码）
 templates/              题目模板 + 真实试卷样例（试卷 / 参考答案）
 docs/                   架构、Word 语法、UI 规范、界面截图
+.github/workflows/      CI（Node 22.23.5：check + build + 临时库自检）
 data/                   运行时数据（gitignored）：app.db / .secret / media / resources
 runtime/                内置 Python（gitignored，可选）
 ```
@@ -72,25 +78,26 @@ runtime/                内置 Python（gitignored，可选）
 
 改动代码时必须守住这些不变量：
 
-1. **答案不下发**：学生 DTO 只给题干、选项、空数、公开 / 零分样例，绝不包含 `answer_json`、解析、隐藏测试点。新增学生接口时复用 `serialize.ts` 的 `toQuestionStudent`（当前取卷路由仍是内联组装，改到该处时应优先收敛过去），不要另写一套裁剪逻辑。
+1. **答案不下发**：学生 DTO 只给题干、选项、空数、公开 / 零分样例，绝不包含 `answer_json`、解析、隐藏测试点。新增学生接口时复用 `serialize.ts` 的 `toQuestionStudent`（当前取卷路由已直接调用），不要另写一套裁剪逻辑。
 2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。班级与学生资产只允许管理员写（`/admin/classes*`、`/admin/students*`），教师端只保留 `GET /teacher/classes/overview` 只读入口。
 3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。撤回发布时必须清空这两张表，避免残留名单。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
 5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。
 6. **审计留痕**：人工改分、考试信息修改 / 发布 / 撤回 / 结束 / 删除 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。自动确认与 AI 初评的 provenance 写入 `answers.auto_detail_json`（`aiGraded` / `aiScore` / `aiComment`）；新增敏感写操作时补 `audit()`。
 7. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
-8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，种子逻辑必须幂等。不要写会删除真实数据的迁移；旧演示数据清理只在 `db.ts` 的严格条件下执行。
+8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，一次性数据修复走 `DATA_MIGRATION_VERSION` + `PRAGMA user_version`，不要在每次启动时无条件扫描历史表。旧演示数据清理只在 `db.ts` 的严格条件下执行。
 9. **图片外置**：HTML 中的 `data:image/...` 在录入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
 10. **录入先预览**：Word 解析阶段不写库；确认录入才替换题目，且要求未发布、无提交。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
 11. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
 12. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测、自动确认与主观题 AI 初评只在 `server/grading/worker.ts` / `server/grading/ai-grade.ts`；「待复核」只在 `server/grading/review.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。不要在前端重新计算待复核；代码题部分分仍按现有规则待复核，AI 初评成功的题因已有最终分不再进入待复核。
-13. **学生代码不可信**：执行器当前继承服务环境变量、与服务同用户、无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
+13. **学生代码不可信**：执行器已使用环境变量白名单，但仍与服务同用户，无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
 14. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后才允许走 `PUT /questions`；主观题 AI 初评同样要解析 JSON、按题号匹配、把分数夹到合法区间，失败时保留人工评分，不能把 AI 失败当成 0 分。AI 理由只写入教师端 `autoDetail.aiComment`，不要当作 `answers.comment` 直接展示给学生。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
 15. **术语统一**：教师端题目 / 试卷相关文案统一用「录入」（如「录入题目」「AI 智能录入」「确认录入」），不要用「导入」；班级学生名册仍称「导入名单」。
 
 ## 6. 编码约定
 
 - TypeScript `strict`，ESM，导入带 `.ts` / `.tsx` 后缀（`allowImportingTsExtensions`）。后端用 `tsx` 直跑，无编译产物。
+- 静态检查使用 Oxlint（`pnpm lint`）；项目当前是 TypeScript 7，`typescript-eslint` 尚未支持，不要再引入 ESLint 解析器。
 - 类型先行：任何题型、答案结构、DTO 的变化先改 `shared/types.ts`，再改后端与前端。
 - 入参校验用 `zod`，错误抛 `HttpError(status, '中文提示')`；错误提示面向教师 / 学生，写清楚「发生了什么、怎么处理」。
 - 数据库访问用 `db.ts` 的 `all/get/run/tx`；SQL 参数化，不拼字符串（IN 占位符用现成模式）。
@@ -143,7 +150,10 @@ runtime/                内置 Python（gitignored，可选）
 
 | 目标 | 命令 | 前置条件 |
 | --- | --- | --- |
+| 全量检查 | `pnpm check` | 无（typecheck + Oxlint + 单测） |
 | 类型 | `pnpm typecheck` | 无 |
+| 静态检查 | `pnpm lint` | 无 |
+| 纯函数单测 | `pnpm test` | 无 |
 | Word 解析 | `pnpm import:test`（可带两份 docx） | 无 |
 | AI 配置加密 / 连接 | `pnpm ai:check` | 无（临时库 + 本地 mock） |
 | AI 试卷录入 | `pnpm ai:import-check` | 无（临时库 + 本地 mock，:8797 / :8803） |
@@ -185,8 +195,11 @@ runtime/                内置 Python（gitignored，可选）
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
 - **AI 输出不可直接信任**：AI 录入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。AI 初评同样只写教师端初评分，失败回退人工；改评分提示词或解析逻辑时补 `ai-grading-check`。
 - **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
-- **代码执行继承环境变量**：任何新增敏感环境变量都可能被学生代码读取；加固前不要公网部署。
-- **管理员密码**：界面不支持修改内置 `admin` 密码；不要把它写进“已支持”的文档。
+- **代码执行环境**：执行器已清洗环境变量，但仍与服务同用户且无网络隔离；新增运行时环境变量不要放进 runner 白名单，公网部署前仍需容器或系统级隔离。
+- **管理员密码**：右上角账户菜单支持修改管理员自己的密码；仍没有新增管理员入口。
+- **Node 版本**：使用 Node 22.23.5（`.nvmrc`）；Node 20 既跑不了 `node:sqlite`，Vite 8 也可能无法构建。
+- **名册 CSV**：CSV 先按 UTF-8 解码，失败再按 GBK 重试；不要改回直接把 CSV 当二进制交给 SheetJS，否则中文表头会乱码并把表头当成学生。
+- **登录限流**：认证接口按「IP + 接口 + 登录身份」限流；浏览器回归里大量重复登录可能触发 429，测试时注意换临时实例或降低次数。
 - **旧演示数据清理**：`db.ts` 只在「无考试、无提交、班级与学生恰好是旧演示种子」时清理；不要恢复自动灌入演示班级的逻辑。
 - **不要提交**：`data/`、`runtime/`、`dist/`、`shots/`、`audit/`、`*.log`（见 `.gitignore`）。
 
@@ -194,7 +207,7 @@ runtime/                内置 Python（gitignored，可选）
 
 一次改动完成前，至少确认：
 
-- `pnpm typecheck` 通过；
+- `pnpm check` 通过；
 - 受影响的接口 / 解析 / 判分至少跑一条对应自检；
 - 涉及 UI 的改动跑过 `ui-design-check` 或对应浏览器脚本（并检查截图）；
 - README（功能 / 命令 / 接口 / 限制）、`docs/architecture.md`（流程 / 模型）、`docs/word-template.md`（解析规则）、`docs/ui-design.md`（样式规范）中受影响的文档已同步；

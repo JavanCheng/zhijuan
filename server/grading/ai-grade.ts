@@ -81,7 +81,7 @@ function parseAnswerJson(raw: string | null): AnswerSpec | null {
   }
 }
 
-function referenceText(question: QuestionRow, answer: AnswerSpec | null): string {
+function referenceText(answer: AnswerSpec | null): string {
   if (!answer) return '未提供参考答案。';
   switch (answer.kind) {
     case 'reference':
@@ -140,7 +140,7 @@ function buildTargets(inputs: ManualAnswerInput[]): Target[] {
       aiMaxScore,
       detail: input.detail,
       stem: stripTags(input.question.stem_html).replace(/\s+/g, ' ').trim().slice(0, STEM_LIMIT),
-      reference: referenceText(input.question, answer),
+      reference: referenceText(answer),
       studentAnswer: studentAnswerText(input.question, input.raw),
       scopeNote: manualItems.length
         ? `只评价需要人工判断的空，主观部分最高 ${formatScore(aiMaxScore)} 分；其余 ${formatScore(baseScore)} 分已由系统判定。`

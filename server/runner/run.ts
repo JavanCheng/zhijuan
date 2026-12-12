@@ -68,6 +68,25 @@ function killTree(pid: number | undefined): void {
   }
 }
 
+/** 子进程环境白名单；不要在这里加数据库、AI Key 或其他服务端配置变量。 */
+function runnerEnv(): NodeJS.ProcessEnv {
+  const allowed = [
+    'PATH', 'Path', 'PATHEXT', 'COMSPEC',
+    'SystemRoot', 'SYSTEMROOT', 'WINDIR',
+    'TEMP', 'TMP', 'TMPDIR',
+    'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ',
+  ];
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of allowed) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  env.PYTHONIOENCODING = 'utf-8';
+  env.PYTHONUTF8 = '1';
+  env.PYTHONDONTWRITEBYTECODE = '1';
+  return env;
+}
+
 export interface RunOptions {
   language: string;
   code: string;
@@ -112,14 +131,9 @@ export async function runProgram(opts: RunOptions): Promise<RunResult> {
       const child = spawn(bin, args, {
         cwd: dir,
         windowsHide: true,
-        // 注意：这里继承服务进程的完整环境变量，学生代码可以读到其中的密钥；
-        // 仅适用于可信内网。加固时应改为白名单环境（见 docs/architecture.md「扩展点」）。
-        env: {
-          ...process.env,
-          PYTHONIOENCODING: 'utf-8',
-          PYTHONUTF8: '1',
-          PYTHONDONTWRITEBYTECODE: '1',
-        },
+        // 学生代码不可信：只传入运行所需的系统变量，绝不把服务端密钥/配置透传进去。
+        // 网络、文件系统与内存仍是部署层边界，见 docs/architecture.md「扩展点」。
+        env: runnerEnv(),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
