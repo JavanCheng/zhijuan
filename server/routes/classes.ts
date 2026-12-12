@@ -50,7 +50,7 @@ function contentDisposition(fileName: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
-function loadOverview(): RosterOverview {
+function loadOverview(activeOnly = false): RosterOverview {
   const classes: ManagedClass[] = all<{
     id: number;
     name: string;
@@ -101,13 +101,22 @@ function loadOverview(): RosterOverview {
     submissionCount: row.submission_count,
   }));
 
+  // 教师端不展示停用账号、未分班学生和空班级，只保留可用来发布 / 筛选的资产。
+  const visibleStudents = activeOnly
+    ? students.filter((student) => student.isActive && student.classId != null)
+    : students;
+  const visibleClassIds = new Set(visibleStudents.map((student) => student.classId));
+  const visibleClasses = activeOnly
+    ? classes.filter((item) => visibleClassIds.has(item.id))
+    : classes;
+
   return {
-    classes,
-    students,
-    totalStudents: students.length,
-    activeStudents: students.filter((student) => student.isActive).length,
-    inactiveStudents: students.filter((student) => !student.isActive).length,
-    unassignedStudents: students.filter((student) => student.classId == null).length,
+    classes: visibleClasses,
+    students: visibleStudents,
+    totalStudents: visibleStudents.length,
+    activeStudents: visibleStudents.filter((student) => student.isActive).length,
+    inactiveStudents: activeOnly ? 0 : students.filter((student) => !student.isActive).length,
+    unassignedStudents: activeOnly ? 0 : students.filter((student) => student.classId == null).length,
   };
 }
 
@@ -182,10 +191,10 @@ function createStudentRecord(input: { name: string; studentNo: string; classId: 
 }
 
 export async function classRoutes(app: FastifyInstance): Promise<void> {
-  // 教师只读：发布考试、学情筛选只读取管理员维护的班级与学生。
+  // 教师只读：只返回启用学生和有学生的班级，供发布考试、学情筛选选择。
   app.get('/teacher/classes/overview', async (req) => {
     requireTeacher(req);
-    return loadOverview();
+    return loadOverview(true);
   });
 
   app.get('/admin/classes/overview', async (req) => {

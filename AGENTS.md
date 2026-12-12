@@ -62,7 +62,7 @@ runtime/                内置 Python（gitignored，可选）
 - 所有接口在 `/api` 下；`server/index.ts` 统一注册，静态资源与 SPA 兜底在其后。
 - 三种角色：`admin`、`teacher`、`student`。守卫在 `server/http.ts`：`requireAdmin` / `requireTeacher` / `requireStudent`，只放行对应角色。
 - 教师资源必须按归属校验：考试用 `loadOwnedExam(teacherId, examId)`；试卷资产用 `getPaperRow(teacherId, paperId)`；提交通过 `teacher_id` 校验。新接口不要只凭 id 取数据。
-- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生只读页面、选择应考班级，不能新增、改名、导入或删除班级 / 学生。
+- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生的只读单表（仅启用学生和有启用学生的班级）、选择应考班级，不能新增、改名、导入或删除班级 / 学生。
 - 学生会话是「姓名 + 学号」课堂信任模式；学生可见性由 `exam-lifecycle.ts` 的 `hasAudienceAccess` / `studentCanAccess` 决定。
 - 会话是 HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天）；`currentUser` 每请求回查 `users.is_active`，停用立即生效。
 

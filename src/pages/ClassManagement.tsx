@@ -120,6 +120,25 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
     });
   }, [classScopedStudents, statusFilter, keyword]);
 
+  const teacherStudents = useMemo(
+    () => (overview?.students ?? []).filter((student) => student.isActive && student.classId != null),
+    [overview],
+  );
+
+  const teacherClasses = useMemo(() => {
+    const classIds = new Set(teacherStudents.map((student) => student.classId));
+    return (overview?.classes ?? []).filter((item) => classIds.has(item.id));
+  }, [overview, teacherStudents]);
+
+  const teacherFilteredStudents = useMemo(() => {
+    const text = keyword.trim();
+    return teacherStudents.filter((student) => {
+      if (classFilter !== 'all' && student.classId !== classFilter) return false;
+      if (text && !student.name.includes(text) && !student.studentNo.includes(text)) return false;
+      return true;
+    });
+  }, [teacherStudents, classFilter, keyword]);
+
   function openAddStudent() {
     setEditingStudent(null);
     studentForm.resetFields();
@@ -387,7 +406,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
         </Text>
       ),
     },
-    ...(admin ? [{
+    {
       title: '操作',
       width: 118,
       render: (_: unknown, row: ManagedStudent) => (
@@ -424,7 +443,34 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
           </Dropdown>
         </div>
       ),
-    }] : []),
+    },
+  ];
+
+  const teacherColumns: NonNullable<TableProps<ManagedStudent>['columns']> = [
+    {
+      title: '姓名',
+      dataIndex: 'name',
+      width: 150,
+      render: (value: string) => (
+        <span className="[overflow-wrap:anywhere] text-[13px] font-medium text-ui-primary">{value}</span>
+      ),
+    },
+    {
+      title: '学号',
+      dataIndex: 'studentNo',
+      width: 180,
+      render: (value: string) => (
+        <span className="font-mono [overflow-wrap:anywhere] text-[12.5px] text-ui-secondary">{value || '—'}</span>
+      ),
+    },
+    {
+      title: '班级',
+      dataIndex: 'className',
+      width: 180,
+      render: (value: string | null) => (
+        <span className="[overflow-wrap:anywhere] text-[13px] text-ui-secondary">{value ?? '—'}</span>
+      ),
+    },
   ];
 
   const classCard = (item: ManagedClass) => (
@@ -440,30 +486,28 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 text-[14px] font-semibold text-ui-primary [overflow-wrap:anywhere]">{item.name}</div>
-        {admin ? (
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                { key: 'rename', label: '重命名', icon: <EditOutlined /> },
-                { key: 'delete', label: '删除班级', icon: <DeleteOutlined />, danger: true },
-              ],
-              onClick: ({ key, domEvent }) => {
-                domEvent.stopPropagation();
-                if (key === 'rename') openRenameClass(item);
-                if (key === 'delete') removeClass(item);
-              },
-            }}
-          >
-            <IconButton
-              type="text"
-              size="small"
-              icon={<MoreOutlined />}
-              label={`${item.name} 操作`}
-              onClick={(event) => event.stopPropagation()}
-            />
-          </Dropdown>
-        ) : null}
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              { key: 'rename', label: '重命名', icon: <EditOutlined /> },
+              { key: 'delete', label: '删除班级', icon: <DeleteOutlined />, danger: true },
+            ],
+            onClick: ({ key, domEvent }) => {
+              domEvent.stopPropagation();
+              if (key === 'rename') openRenameClass(item);
+              if (key === 'delete') removeClass(item);
+            },
+          }}
+        >
+          <IconButton
+            type="text"
+            size="small"
+            icon={<MoreOutlined />}
+            label={`${item.name} 操作`}
+            onClick={(event) => event.stopPropagation()}
+          />
+        </Dropdown>
       </div>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-1">
         <div>
@@ -482,11 +526,93 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
     return (
       <Page className={admin ? 'admin-classes-page' : 'teacher-layout-classes'}>
         <PageHeader
-          title={<span className="flex items-center gap-2">班级与学生{admin ? null : <Pill tone="gray">只读</Pill>}</span>}
-          subtitle={admin ? '统一维护全校班级和学生名册；教师只能从已配置的班级中选择发布范围。' : '学生名册由管理员统一维护；发布考试时从已配置的班级中选择应考范围。'}
+          title="班级与学生"
+          subtitle={admin ? '统一维护全校班级和学生名册；教师只能从已配置的班级中选择发布范围。' : '管理员统一维护；仅显示可用的班级和学生。'}
         />
 
         {loadFailed ? <EmptyState title="班级名单暂不可用" action={<Button onClick={() => void load()}>重试</Button>} /> : <Skeleton paragraph={{ rows: 10 }} />}
+      </Page>
+    );
+  }
+
+  if (!admin) {
+    const hasTeacherStudents = teacherStudents.length > 0;
+    const isFiltered = keyword.trim().length > 0 || classFilter !== 'all';
+    return (
+      <Page className="teacher-layout-classes">
+        <PageHeader
+          title="班级与学生"
+          subtitle="管理员统一维护；仅显示可用的班级和学生，发布考试时从这里选择应考范围。"
+        />
+
+        <Card
+          title="学生名册"
+          extra={(
+            <div className="flex flex-wrap items-center gap-2">
+              <Text type="secondary" style={{ fontSize: 11.5 }}>
+                共 {teacherStudents.length} 人
+              </Text>
+              <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+                刷新
+              </Button>
+            </div>
+          )}
+          styles={{ body: { padding: 0 } }}
+        >
+          {hasTeacherStudents ? (
+            <>
+              <div className="flex flex-wrap items-center gap-3 border-b border-ui-line px-4 py-3">
+                <Select
+                  value={classFilter}
+                  onChange={setClassFilter}
+                  style={{ width: 180, maxWidth: '100%' }}
+                  options={[
+                    { value: 'all', label: '全部班级' },
+                    ...teacherClasses.map((item) => ({ value: item.id, label: item.name })),
+                  ]}
+                />
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined className="text-ui-tertiary" />}
+                  placeholder="搜索姓名或学号"
+                  value={keyword}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  style={{ width: 220, maxWidth: '100%' }}
+                />
+                {isFiltered ? (
+                  <Button
+                    size="small"
+                    type="text"
+                    onClick={() => {
+                      setKeyword('');
+                      setClassFilter('all');
+                    }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null}
+              </div>
+
+              <Table
+                rowKey="id"
+                size="small"
+                columns={teacherColumns}
+                dataSource={teacherFilteredStudents}
+                pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
+                scroll={{ x: 520 }}
+                locale={{ emptyText: <Empty description="没有匹配的学生" /> }}
+              />
+            </>
+          ) : (
+            <div className="p-4">
+              <EmptyState
+                icon={<TeamOutlined />}
+                title="暂无可用的班级与学生"
+                description="管理员还没有配置可用的班级和学生，请联系管理员导入名册。"
+              />
+            </div>
+          )}
+        </Card>
       </Page>
     );
   }
@@ -495,13 +621,11 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
   const hasStudents = overview.students.length > 0;
 
   return (
-    <Page className={admin ? 'admin-classes-page' : 'teacher-layout-classes'}>
+    <Page className="admin-classes-page">
       <PageHeader
-        title={<span className="flex items-center gap-2">班级与学生{admin ? null : <Pill tone="gray">只读</Pill>}</span>}
-        subtitle={admin
-          ? '支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证。教师只能使用这里配置好的班级和学生。'
-          : '学生名册由管理员统一维护；发布考试时从已配置的班级中选择应考范围。'}
-        extra={admin ? (
+        title="班级与学生"
+        subtitle="支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证。教师只能使用这里配置好的班级和学生。"
+        extra={(
           <>
             <Button icon={<FolderOpenOutlined />} onClick={downloadTemplate}>
               名册模板
@@ -513,7 +637,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
               添加学生
             </Button>
           </>
-        ) : null}
+        )}
       />
 
 
@@ -527,11 +651,11 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
       <Card
         className="mb-4"
         title="班级"
-        extra={admin ? (
+        extra={(
           <Button size="small" icon={<PlusOutlined />} onClick={openCreateClass}>
             新建班级
           </Button>
-        ) : null}
+        )}
         styles={{ body: { padding: 16 } }}
       >
         {hasClasses ? (
@@ -549,20 +673,18 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
               <div className="mt-2 text-[11px] text-ui-tertiary">共 {overview.totalStudents} 人</div>
             </button>
             {overview.classes.map(classCard)}
-            {admin ? (
-              <button type="button" className="roster-class-card roster-class-add" onClick={openCreateClass}>
-                <PlusOutlined className="text-[18px] text-[var(--ui-action-primary)]" />
-                <div className="mt-2 text-[12.5px] font-medium text-[var(--ui-action-primary)]">新建班级</div>
-                <div className="mt-1 text-[11px] text-ui-tertiary">创建后即可导入学生</div>
-              </button>
-            ) : null}
+            <button type="button" className="roster-class-card roster-class-add" onClick={openCreateClass}>
+              <PlusOutlined className="text-[18px] text-[var(--ui-action-primary)]" />
+              <div className="mt-2 text-[12.5px] font-medium text-[var(--ui-action-primary)]">新建班级</div>
+              <div className="mt-1 text-[11px] text-ui-tertiary">创建后即可导入学生</div>
+            </button>
           </div>
         ) : (
           <EmptyState
             icon={<TeamOutlined />}
             title="还没有班级"
-            description={admin ? '先新建班级，或直接导入带「班级」列的 Excel 名单，系统会自动创建班级。' : '管理员还没有配置班级，请联系管理员导入名册。'}
-            action={admin ? (
+            description="先新建班级，或直接导入带「班级」列的 Excel 名单，系统会自动创建班级。"
+            action={(
               <>
                 <Button type="primary" icon={<PlusOutlined />} onClick={openCreateClass}>
                   新建班级
@@ -571,7 +693,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
                   导入名单
                 </Button>
               </>
-            ) : null}
+            )}
           />
         )}
       </Card>
@@ -647,18 +769,18 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
             pagination={{ pageSize: 12, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
             scroll={{ x: 840 }}
             locale={{ emptyText: <Empty description="当前筛选下没有学生" /> }}
-            onRow={admin ? (record) => ({
+            onRow={(record) => ({
               onClick: () => openEditStudent(record),
               style: { cursor: 'pointer' },
-            }) : undefined}
+            })}
           />
         ) : (
           <div className="p-4">
             <EmptyState
               icon={<FileExcelOutlined />}
               title="名册还是空的"
-              description={admin ? '下载 Excel 模板，按「班级 / 姓名 / 学号」填写后导入；也可以先新建班级再逐个添加学生。' : '管理员还没有导入学生名册，请联系管理员配置班级和学生。'}
-              action={admin ? (
+              description="下载 Excel 模板，按「班级 / 姓名 / 学号」填写后导入；也可以先新建班级再逐个添加学生。"
+              action={(
                 <>
                   <Button icon={<FolderOpenOutlined />} onClick={downloadTemplate}>
                     查看名册模板
@@ -667,7 +789,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
                     导入名单
                   </Button>
                 </>
-              ) : null}
+              )}
             />
           </div>
         )}

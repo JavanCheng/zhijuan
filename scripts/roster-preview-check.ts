@@ -6,6 +6,7 @@ import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import type { RosterPreviewResult } from '../shared/roster-preview.ts';
+import type { RosterOverview } from '../shared/types.ts';
 
 const folder = await mkdtemp(join(tmpdir(), 'zhijuan-roster-'));
 process.env.DATA_DIR = folder;
@@ -25,7 +26,10 @@ try {
   const timestamp = nowIso();
   run("INSERT INTO users (username,password_hash,name,role,created_at) VALUES ('admin-test',?,'管理员','admin',?)", hashPassword('test-pass'), timestamp);
   const baseClass = run("INSERT INTO classes (name,created_at) VALUES ('旧班',?)", timestamp).lastInsertRowid;
+  const emptyClass = run("INSERT INTO classes (name,created_at) VALUES ('空班',?)", timestamp).lastInsertRowid;
+  run("INSERT INTO users (username,password_hash,name,role,created_at) VALUES ('teacher-test',?,'教师','teacher',?)", hashPassword('test-pass'), timestamp);
   const inactive = run("INSERT INTO users (username,password_hash,name,role,student_no,class_id,is_active,created_at) VALUES ('roster-old','','旧名','student','0001',?,0,?)", baseClass, timestamp).lastInsertRowid;
+  run("INSERT INTO users (username,password_hash,name,role,student_no,class_id,is_active,created_at) VALUES ('roster-hidden','','停用学生','student','0003',?,0,?)", baseClass, timestamp);
   const login = await app.inject({ method: 'POST', url: '/api/auth/admin/login', payload: { username: 'admin-test', password: 'test-pass' } });
   assert.equal(login.statusCode, 200, login.body);
   const cookies = { sid: login.cookies[0].value };
@@ -56,7 +60,22 @@ try {
   const duplicated = (await submit(true, '新班,同名,0001\r\n新班,另一位,0001')).json<RosterPreviewResult>();
   assert.equal(duplicated.ok, false);
   assert.equal(duplicated.previewToken, undefined);
-  console.log('Roster preview API passed: no writes, meaningful counts, upload binding, concurrent conflict, confirm and no-ops.');
+
+  const adminOverview = (await app.inject({ method: 'GET', url: '/api/admin/classes/overview', cookies })).json<RosterOverview>();
+  assert.ok(adminOverview.classes.some((item) => item.id === emptyClass), '管理员应看到空班级');
+  assert.ok(adminOverview.students.some((student) => student.studentNo === '0003' && !student.isActive), '管理员应看到停用学生');
+
+  const teacherLogin = await app.inject({ method: 'POST', url: '/api/auth/teacher/login', payload: { username: 'teacher-test', password: 'test-pass' } });
+  assert.equal(teacherLogin.statusCode, 200, teacherLogin.body);
+  const teacherOverview = (await app.inject({
+    method: 'GET', url: '/api/teacher/classes/overview', cookies: { sid: teacherLogin.cookies[0].value },
+  })).json<RosterOverview>();
+  assert.ok(teacherOverview.students.length > 0);
+  assert.ok(teacherOverview.students.every((student) => student.isActive), '教师只应看到启用学生');
+  assert.ok(!teacherOverview.students.some((student) => student.studentNo === '0003'), '教师不应看到停用学生');
+  assert.ok(!teacherOverview.classes.some((item) => item.id === emptyClass), '教师不应看到空班级');
+  assert.equal(teacherOverview.inactiveStudents, 0);
+  console.log('Roster preview API passed: no writes, meaningful counts, upload binding, concurrent conflict, confirm, no-ops, and teacher-only active roster.');
 } finally {
   await app.close(); db.close(); await rm(folder, { recursive: true, force: true });
 }
