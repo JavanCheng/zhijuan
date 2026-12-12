@@ -68,6 +68,9 @@ try {
     for (const [key, value] of Object.entries(partial)) assert.equal(current[key as keyof ExamProgress], value, key);
   };
   await expected({ expected: 3, notStarted: 3, inProgress: 0, submitted: 0 });
+  const roster = (await call('GET', `${first.tool}/roster`, teacherSid, 200)).json<Array<{ studentNo: string; status: string }>>();
+  assert.equal(roster.length, 3, '应考名单应包含已发布但未开始的学生');
+  assert.ok(roster.every((row) => row.status === 'not_started'));
   // A transfer after publication must neither remove an eligible student nor add a new one.
   run('UPDATE users SET class_id = ? WHERE id = ?', classB, a1);
   run("UPDATE users SET class_id = ? WHERE student_no = 'b1'", classA);
@@ -79,6 +82,10 @@ try {
   const started = await open(first.student, a1Sid);
   const submitted = await open(first.student, a2Sid);
   await expected({ notStarted: 1, inProgress: 2, submitted: 0 });
+  const rosterStarted = (await call('GET', `${first.tool}/roster`, teacherSid, 200)).json<Array<{ studentNo: string; status: string }>>();
+  assert.equal(rosterStarted.find((row) => row.studentNo === 'a1')?.status, 'in_progress');
+  assert.equal(rosterStarted.find((row) => row.studentNo === 'a2')?.status, 'in_progress');
+  assert.equal(rosterStarted.find((row) => row.studentNo === 'a3')?.status, 'not_started');
   const save = (id: number, sid: string, questionId: number) => call('PUT', `/student/submissions/${id}/draft`, sid, 200, { answers: { [questionId]: { text: '回归测试答案' } } });
   await save(started, a1Sid, first.questionId);
   await save(submitted, a2Sid, first.questionId);
@@ -172,7 +179,7 @@ try {
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE exam_id = ?').get(fourth.id).c, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM grading_tasks WHERE submission_id = ?').get(fourthSubmission).c, 0);
   assert.ok(!(await listOf(a2Sid)).some((exam) => exam.id === fourth.id));
-  console.log('考试闭环 API 回归通过：定向发卷、转班后应考名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布及删除考试。');
+  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布及删除考试。');
 } finally {
   await app.close();
   db.close();

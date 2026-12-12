@@ -20,7 +20,7 @@ import {
 } from '@ant-design/icons';
 import { api, post } from '../../api';
 import type { AiConfigPublic } from '../../../shared/ai';
-import type { ExamDetailTeacher, QuestionTeacher, SubmissionRow } from '../../../shared/types';
+import type { ExamDetailTeacher, ExamRosterRow, QuestionTeacher } from '../../../shared/types';
 import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, SubmissionStatusTag } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { ExamMonitor } from './ExamMonitor';
@@ -51,14 +51,15 @@ export function TeacherGrading() {
   const { message, modal } = AntApp.useApp();
 
   const [exam, setExam] = useState<ExamDetailTeacher | null>(null);
-  const [rows, setRows] = useState<SubmissionRow[] | null>(null);
+  const [rows, setRows] = useState<ExamRosterRow[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useSearchParams();
-  const filter: 'all' | 'active' | 'review' | 'failed' =
-    query.get('queue') === 'active' ? 'active'
-      : query.get('queue') === 'review' ? 'review'
-        : query.get('queue') === 'failed' ? 'failed' : 'all';
+  const filter: 'all' | 'not_started' | 'active' | 'review' | 'failed' =
+    query.get('queue') === 'not_started' ? 'not_started'
+      : query.get('queue') === 'active' ? 'active'
+        : query.get('queue') === 'review' ? 'review'
+          : query.get('queue') === 'failed' ? 'failed' : 'all';
   const classFilter = Number(query.get('classId')) || 'all';
   const keyword = query.get('q') ?? '';
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -77,9 +78,12 @@ export function TeacherGrading() {
     }, { replace: true });
   }
 
-  function openSubmission(row: SubmissionRow) {
+  function openSubmission(row: ExamRosterRow) {
+    if (row.id == null) return;
     const search = query.toString();
-    const reviewQueue = visible.filter((entry) => entry.status === 'graded' && entry.needsReview > 0).map((entry) => entry.id);
+    const reviewQueue = visible
+      .filter((entry) => entry.id != null && entry.status === 'graded' && entry.needsReview > 0)
+      .map((entry) => entry.id as number);
     navigate(`/teacher/submission/${row.id}`, { state: { gradingSearch: search ? `?${search}` : '', reviewQueue } });
   }
 
@@ -89,7 +93,7 @@ export function TeacherGrading() {
       const [detail, subs] = await Promise.all([
         full ? api<ExamDetailTeacher>(`/api/teacher/exams/${examId}`)
           : api<Pick<ExamDetailTeacher, 'status' | 'progress' | 'audience' | 'resultsPublished'>>(`/api/teacher/exams/${examId}/progress`),
-        api<SubmissionRow[]>(`/api/teacher/exams/${examId}/submissions`),
+        api<ExamRosterRow[]>(`/api/teacher/exams/${examId}/roster`),
       ]);
       if (!isCurrent() || version !== request.current) return;
       setExam((current) => full ? detail as ExamDetailTeacher : current && { ...current, ...detail });
@@ -143,7 +147,8 @@ export function TeacherGrading() {
   const stats = useMemo(() => {
     const list = rows ?? [];
     const active = list.filter((row) => row.status === 'in_progress');
-    const submitted = list.filter((row) => row.status !== 'in_progress' && row.status !== 'discarded');
+    const submitted = list.filter((row) => row.status === 'submitted' || row.status === 'grading' || row.status === 'graded');
+    const notStarted = list.filter((row) => row.status === 'not_started').length;
     const review = list.filter((row) => row.status === 'graded' && row.needsReview > 0);
     const activeAverageAnswered = active.length
       ? active.reduce((sum, row) => sum + row.answered, 0) / active.length
@@ -151,7 +156,7 @@ export function TeacherGrading() {
     const submittedAverageCompletion = submitted.length
       ? Math.round(submitted.reduce((sum, row) => sum + (row.answered / Math.max(1, row.questionCount)) * 100, 0) / submitted.length)
       : 0;
-    return { active: active.length, review: review.length, activeAverageAnswered, submittedAverageCompletion };
+    return { active: active.length, notStarted, review: review.length, activeAverageAnswered, submittedAverageCompletion };
   }, [rows]);
 
   const activeRows = useMemo(() => (rows ?? []).filter((row) => row.status === 'in_progress'), [rows]);
@@ -159,6 +164,7 @@ export function TeacherGrading() {
   const visible = useMemo(() => {
     const text = keyword.trim();
     return (rows ?? []).filter((row) => {
+      if (filter === 'not_started' && row.status !== 'not_started') return false;
       if (filter === 'active' && row.status !== 'in_progress') return false;
       if (filter === 'failed' && !row.gradingFailed) return false;
       if (filter === 'review' && (row.status !== 'graded' || row.needsReview === 0)) return false;
@@ -231,7 +237,7 @@ export function TeacherGrading() {
 
   const manualQuestionCount = exam.questions.filter(needsManualQuestion).length;
 
-  const columns: TableProps<SubmissionRow>['columns'] = [
+  const columns: TableProps<ExamRosterRow>['columns'] = [
     {
       title: '学生',
       width: 150,
@@ -248,7 +254,7 @@ export function TeacherGrading() {
       width: 112,
       render: (value: string | null) => (value ? <Pill tone="teal">{value}</Pill> : <Text type="secondary">—</Text>),
     },
-    { title: '状态', dataIndex: 'status', width: 108, render: (_, row) => row.gradingFailed ? <Pill tone="red">评分异常</Pill> : <SubmissionStatusTag status={row.status} /> },
+    { title: '状态', dataIndex: 'status', width: 108, render: (_, row) => row.status === 'not_started' ? <Pill tone="gray">未开始</Pill> : row.gradingFailed ? <Pill tone="red">评分异常</Pill> : <SubmissionStatusTag status={row.status} /> },
     {
       title: '完成度',
       width: 154,
@@ -277,12 +283,16 @@ export function TeacherGrading() {
     {
       title: '最终分',
       width: 96,
-      render: (_, row) => (
-        <span className="font-semibold tabular-nums" style={{ color: scoreColor(row.finalScore ?? row.autoScore, exam.totalScore) }}>
-          {scoreText(row.finalScore ?? row.autoScore)}
-          <span className="ml-1 text-[10.5px] font-normal text-ui-tertiary">/ {scoreText(exam.totalScore)}</span>
-        </span>
-      ),
+      render: (_, row) => {
+        const value = row.finalScore ?? row.autoScore;
+        if (value == null) return <Text type="secondary">—</Text>;
+        return (
+          <span className="font-semibold tabular-nums" style={{ color: scoreColor(value, exam.totalScore) }}>
+            {scoreText(value)}
+            <span className="ml-1 text-[10.5px] font-normal text-ui-tertiary">/ {scoreText(exam.totalScore)}</span>
+          </span>
+        );
+      },
     },
     {
       title: '评分状态',
@@ -396,7 +406,8 @@ export function TeacherGrading() {
             value={filter}
             onChange={(value) => updateQuery({ queue: value === 'all' ? null : String(value) })}
             options={[
-              { label: `已开始（${rows.length}）`, value: 'all' },
+              { label: `全部（${rows.length}）`, value: 'all' },
+              { label: `未开始（${stats.notStarted}）`, value: 'not_started' },
               { label: `答题中（${stats.active}）`, value: 'active' },
               { label: `需校准（${stats.review}）`, value: 'review' },
               { label: `评分异常（${exam.progress.failed}）`, value: 'failed' },
@@ -417,7 +428,7 @@ export function TeacherGrading() {
             style={{ width: 220, maxWidth: '100%' }}
           />
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto text-[11.5px] text-ui-tertiary">
-            <span>筛选结果 {visible.length} 份</span>
+            <span>筛选结果 {visible.length} 人</span>
             {classFilter !== 'all' || keyword ? (
               <Button
                 size="small"
@@ -435,26 +446,28 @@ export function TeacherGrading() {
 
       <Card styles={{ body: { padding: 0 } }}>
         <Table
-          rowKey="id"
+          rowKey="studentId"
           columns={columns}
           dataSource={visible}
           pagination={{
             pageSize: 12,
             showSizeChanger: false,
-            showTotal: (total) => `共 ${total} 份答卷`,
+            showTotal: (total) => `共 ${total} 名学生`,
           }}
           scroll={{ x: 1034 }}
           locale={{
             emptyText:
               rows.length === 0
-                ? '还没有学生进入考试，发布后学生开始作答时会出现在这里'
-                : filter === 'active'
-                  ? '暂无学生正在作答'
-                  : '当前筛选条件下没有答卷',
+                ? '这场考试还没有应考学生，发布时固定的应考名单会出现在这里'
+                : filter === 'not_started'
+                  ? '所有学生都已开始考试'
+                  : filter === 'active'
+                    ? '暂无学生正在作答'
+                    : '当前筛选条件下没有学生',
           }}
           onRow={(record) => ({
-            onClick: record.status === 'graded' ? () => openSubmission(record) : undefined,
-            style: { cursor: record.status === 'graded' ? 'pointer' : 'default' },
+            onClick: record.status === 'graded' && record.id != null ? () => openSubmission(record) : undefined,
+            style: { cursor: record.status === 'graded' && record.id != null ? 'pointer' : 'default' },
           })}
         />
       </Card>

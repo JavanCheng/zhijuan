@@ -12,7 +12,7 @@ import { examLifecycle, queueSubmission, snapshotAudience } from '../exam-lifecy
 import { reviewRequired } from '../grading/review.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
-import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
+import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, ExamRosterRow, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
 const QUESTION_TYPES = ['single', 'multiple', 'truefalse', 'fill', 'short', 'code'] as const;
 
@@ -62,6 +62,18 @@ function examStats(examId: number): { totalScore: number; questionCount: number 
     examId,
   );
   return { totalScore: row?.total ?? 0, questionCount: row?.count ?? 0 };
+}
+
+function reviewCountMap(examId: number): Map<number, number> {
+  const rows = all<{ submission_id: number; n: number }>(
+    `SELECT a.submission_id, COUNT(*) AS n
+     FROM answers a JOIN questions q ON q.id = a.question_id
+     WHERE q.exam_id = ? AND a.final_score IS NULL
+       AND ${reviewRequired}
+     GROUP BY a.submission_id`,
+    examId,
+  );
+  return new Map(rows.map((row) => [row.submission_id, row.n]));
 }
 
 function examDetail(exam: ExamRow): ExamDetailTeacher {
@@ -641,15 +653,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       exam.id,
     );
 
-    const reviewRows = all<{ submission_id: number; n: number }>(
-      `SELECT a.submission_id, COUNT(*) AS n
-       FROM answers a JOIN questions q ON q.id = a.question_id
-       WHERE q.exam_id = ? AND a.final_score IS NULL
-         AND ${reviewRequired}
-       GROUP BY a.submission_id`,
-      exam.id,
-    );
-    const reviewMap = new Map(reviewRows.map((r) => [r.submission_id, r.n]));
+    const reviewMap = reviewCountMap(exam.id);
 
     return rows.map((r) => ({
       id: r.id,
@@ -666,6 +670,78 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       gradingFailed: r.status !== 'graded' && Boolean(r.grading_failed),
       needsReview: r.status === 'graded' ? reviewMap.get(r.id) ?? 0 : 0,
       aiGraded: r.status === 'graded' ? r.ai_graded : 0,
+      questionCount: stats.questionCount,
+    }));
+  });
+
+  // 批改台的完整应考名单：发布时固定的应考学生即使还没进入考试，也要出现在表格里。
+  app.get('/teacher/exams/:id/roster', async (req) => {
+    const user = requireTeacher(req);
+    const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));
+    const stats = examStats(exam.id);
+    const reviewMap = reviewCountMap(exam.id);
+    interface RosterDbRow {
+      student_id: number;
+      student_name: string;
+      student_no: string | null;
+      class_id: number | null;
+      class_name: string | null;
+      submission_id: number | null;
+      submission_status: SubmissionRow['status'] | null;
+      auto_score: number | null;
+      final_score: number | null;
+      submitted_at: string | null;
+      answered: number;
+      grading_failed: number | null;
+      ai_graded: number;
+    }
+    const selection = `s.id AS submission_id, s.status AS submission_status, s.auto_score, s.final_score, s.submitted_at,
+      (SELECT COUNT(*) FROM answers a WHERE a.submission_id = s.id AND a.raw_json IS NOT NULL) AS answered,
+      (SELECT gt.status = 'failed' FROM grading_tasks gt WHERE gt.submission_id = s.id ORDER BY gt.id DESC LIMIT 1) AS grading_failed,
+      (SELECT COUNT(*) FROM answers a WHERE a.submission_id = s.id AND json_valid(a.auto_detail_json)
+         AND COALESCE(json_extract(a.auto_detail_json, '$.aiGraded'), 0) = 1) AS ai_graded`;
+    const hasAudience = Boolean(get('SELECT 1 FROM exam_audiences WHERE exam_id = ?', exam.id));
+    const rows = hasAudience
+      ? all<RosterDbRow>(
+        `SELECT ep.student_id,
+           COALESCE(u.name, '学生 #' || ep.student_id) AS student_name,
+           COALESCE(u.student_no, '') AS student_no,
+           ep.class_id, ep.class_name,
+           ${selection}
+         FROM exam_participants ep
+         LEFT JOIN users u ON u.id = ep.student_id
+         LEFT JOIN submissions s ON s.exam_id = ep.exam_id AND s.student_id = ep.student_id
+         WHERE ep.exam_id = ?
+         ORDER BY ep.class_name, u.student_no, ep.student_id`,
+        exam.id,
+      )
+      : all<RosterDbRow>(
+        `SELECT u.id AS student_id, u.name AS student_name, COALESCE(u.student_no, '') AS student_no,
+           u.class_id, c.name AS class_name,
+           ${selection}
+         FROM users u
+         LEFT JOIN classes c ON c.id = u.class_id
+         LEFT JOIN submissions s ON s.exam_id = ? AND s.student_id = u.id
+         WHERE u.role = 'student' AND (u.is_active = 1 OR s.id IS NOT NULL)
+         ORDER BY c.name, u.student_no`,
+        exam.id,
+      );
+
+    return rows.map((r): ExamRosterRow => ({
+      id: r.submission_id,
+      studentId: r.student_id,
+      studentName: r.student_name,
+      studentNo: r.student_no ?? '',
+      classId: r.class_id,
+      className: r.class_name,
+      status: r.submission_status ?? 'not_started',
+      autoScore: r.auto_score,
+      finalScore: r.final_score,
+      submittedAt: r.submitted_at,
+      answered: r.answered,
+      gradingFailed: r.submission_status != null && r.submission_status !== 'graded' && Boolean(r.grading_failed),
+      needsReview: r.submission_status === 'graded' && r.submission_id != null ? reviewMap.get(r.submission_id) ?? 0 : 0,
+      aiGraded: r.submission_status === 'graded' && r.submission_id != null ? r.ai_graded : 0,
       questionCount: stats.questionCount,
     }));
   });

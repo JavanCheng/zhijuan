@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { ExamDetailTeacher, SubmissionRow } from '../../../shared/types';
+import type { ExamDetailTeacher, ExamRosterRow } from '../../../shared/types';
 import { scoreText } from '../../format';
 import './exam-monitor.css';
 
 interface ExamMonitorProps {
   exam: ExamDetailTeacher;
-  activeRows: SubmissionRow[];
+  activeRows: ExamRosterRow[];
   activeAverageAnswered: number;
   submittedAverageCompletion: number;
 }
 
-function completionRate(row: SubmissionRow): number {
+function completionRate(row: ExamRosterRow): number {
   return Math.round((row.answered / Math.max(1, row.questionCount)) * 100);
 }
 
@@ -220,7 +220,7 @@ export function ExamMonitor({
                   onBlur={() => { paused.current = false; }}
                 >
                   {sortedActiveRows.map((row) => (
-                    <div className="exam-live-row" key={row.id} role="listitem">
+                    <div className="exam-live-row" key={row.id ?? row.studentId} role="listitem">
                       <span className="exam-live-name" title={row.studentName}>{row.studentName}</span>
                       <span className="exam-live-count">{row.answered}/{row.questionCount}</span>
                       <span className="exam-live-bar" aria-hidden>

@@ -246,6 +246,14 @@ export interface SubmissionRow {
   questionCount: number;
 }
 
+export type ExamRosterStatus = SubmissionStatus | 'not_started';
+
+/** 批改台的应考名单：包含已开始与尚未开始的学生，id 为空表示还没有 submission。 */
+export interface ExamRosterRow extends Omit<SubmissionRow, 'id' | 'status'> {
+  id: number | null;
+  status: ExamRosterStatus;
+}
+
 export interface SubmissionDetailTeacher extends SubmissionRow {
   examId: number;
   examTitle: string;

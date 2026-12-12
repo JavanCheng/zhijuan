@@ -180,6 +180,7 @@ runtime/                内置 Python（gitignored，可选）
 - **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
 - **自动定分**：worker 在客观题评分后自动写入 `final_score`；代码题未满分仍按 `reviewRequired` 待复核。不要再加回「确认全部自动分」按钮；`confirm-auto` 仅保留为补确认接口。
 - **主观题 AI 初评**：AI 初评分直接计入最终分并在批改台标注「AI 初评」；教师改分优先。未配置模型或调用失败时自动回退人工评分，不要把失败当成 0 分。
+- **批改台名单**：表格数据源是 `/teacher/exams/:id/roster`，包含发布时固定的全部应考学生（含未开始）；不要再只渲染 `/submissions` 的已开始记录。
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
 - **AI 输出不可直接信任**：AI 录入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。AI 初评同样只写教师端初评分，失败回退人工；改评分提示词或解析逻辑时补 `ai-grading-check`。
 - **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
