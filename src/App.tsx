@@ -24,13 +24,14 @@ import { useFavicon } from './favicon';
 import { ThemeControl } from './appearance';
 import { AdminLogin, LoginChooser, StudentLogin, TeacherLogin } from './pages/Login';
 import { AdminTeachers } from './pages/admin/Teachers';
+import { AdminClasses } from './pages/admin/Classes';
 import { AdminWorkbenchPage } from './pages/admin/Workbench';
 import { ChangePasswordDialog } from './pages/teacher/ChangePassword';
 import { TeacherHome } from './pages/teacher/Home';
 import { TeacherExam } from './pages/teacher/ExamDetail';
 import { TeacherGrading } from './pages/teacher/Grading';
 import { TeacherSubmission } from './pages/teacher/Submission';
-import { TeacherClasses } from './pages/teacher/Classes';
+import { ClassManagement } from './pages/ClassManagement';
 import { TeacherPapers } from './pages/teacher/Papers';
 import { TeacherResources } from './pages/teacher/Resources';
 import { TeacherAiSettings } from './pages/teacher/AiSettings';
@@ -50,7 +51,7 @@ const TEACHER_NAV = [
   { to: '/teacher', end: true, label: '考试管理', icon: <DashboardOutlined /> },
   { to: '/teacher/papers', end: false, label: '试卷库', icon: <BookOutlined /> },
   { to: '/teacher/analytics', end: false, label: '学情看板', icon: <BarChartOutlined /> },
-  { to: '/teacher/classes', end: false, label: '班级管理', icon: <TeamOutlined /> },
+  { to: '/teacher/classes', end: false, label: '班级与学生', icon: <TeamOutlined /> },
   { to: '/teacher/resources', end: false, label: '教学资源', icon: <FolderOpenOutlined /> },
   { to: '/teacher/ai', end: false, label: 'AI 设置', icon: <RobotOutlined /> },
 ];
@@ -58,7 +59,7 @@ const TEACHER_NAV = [
 function teacherSection(pathname: string): string {
   if (pathname.startsWith('/teacher/papers')) return '试卷库';
   if (pathname.startsWith('/teacher/analytics')) return '学情看板';
-  if (pathname.startsWith('/teacher/classes')) return '班级管理';
+  if (pathname.startsWith('/teacher/classes')) return '班级与学生';
   if (pathname.startsWith('/teacher/resources')) return '教学资源';
   if (pathname.startsWith('/teacher/ai')) return 'AI 设置';
   if (/^\/teacher\/exam\/\d+\/grading/.test(pathname)) return '批改与出分';
@@ -70,6 +71,7 @@ function teacherSection(pathname: string): string {
 const ADMIN_NAV = [
   { to: '/admin', end: true, label: '工作台', icon: <DashboardOutlined /> },
   { to: '/admin/teachers', end: true, label: '教师账号', icon: <UserSwitchOutlined /> },
+  { to: '/admin/classes', end: true, label: '班级与学生', icon: <TeamOutlined /> },
 ];
 
 function UserMenu({ name, subtitle, onLogout, onChangePassword }: { name?: string; subtitle: string; onLogout: () => Promise<void>; onChangePassword?: () => void }) {
@@ -140,7 +142,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
 
   const role = admin ? 'admin' : 'teacher';
   const section = admin
-    ? (location.pathname.startsWith('/admin/teachers') ? '教师账号' : '工作台')
+    ? (location.pathname.startsWith('/admin/teachers') ? '教师账号' : location.pathname.startsWith('/admin/classes') ? '班级与学生' : '工作台')
     : teacherSection(location.pathname);
   const navigation = admin ? ADMIN_NAV : TEACHER_NAV;
   const workplace = admin ? '管理员工作台' : '教师工作台';
@@ -171,7 +173,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
           <div className="sider-section-label">{admin ? '系统管理' : '教学工作台'}</div>
           <nav className="sider-nav" aria-label="主要导航">
             {navigation.map((item) => {
-              const onTeacherExam = item.to === '/teacher' && !['试卷库', '学情看板', '班级管理', '教学资源', 'AI 设置'].includes(section);
+              const onTeacherExam = item.to === '/teacher' && !['试卷库', '学情看板', '班级与学生', '教学资源', 'AI 设置'].includes(section);
               return (
                 <UiTooltip key={item.to} title={!mobile && collapsed ? item.label : null} placement="right">
                   <NavLink to={item.to} end={item.end} aria-label={item.label} onClick={closeOverlay}
@@ -268,6 +270,7 @@ export function App() {
         >
           <Route index element={<AdminWorkbenchPage />} />
           <Route path="teachers" element={<AdminTeachers />} />
+          <Route path="classes" element={<AdminClasses />} />
         </Route>
 
         <Route
@@ -284,7 +287,7 @@ export function App() {
               <TeacherAnalytics />
             </Suspense>
           } />
-          <Route path="classes" element={<TeacherClasses />} />
+          <Route path="classes" element={<ClassManagement />} />
           <Route path="papers" element={<TeacherPapers />} />
           <Route path="resources" element={<TeacherResources />} />
           <Route path="ai" element={<TeacherAiSettings />} />

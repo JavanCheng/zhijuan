@@ -52,9 +52,9 @@ function demoRosterCsv() {
   return `\ufeff班级,姓名,学号\n${rows.join('\n')}\n`;
 }
 
-async function ensureDemoRoster(base, teacherCookie) {
-  const call = (method, url, body, extraHeaders) => apiCall(base, teacherCookie, method, url, body, extraHeaders);
-  const overview = await call('GET', '/teacher/classes/overview');
+async function ensureDemoRoster(base, adminCookie) {
+  const call = (method, url, body, extraHeaders) => apiCall(base, adminCookie, method, url, body, extraHeaders);
+  const overview = await call('GET', '/admin/classes/overview');
   if (overview.totalStudents > 0) return;
 
   const makeForm = () => {
@@ -62,9 +62,9 @@ async function ensureDemoRoster(base, teacherCookie) {
     form.append('file', new Blob([demoRosterCsv()], { type: 'text/csv' }), 'demo-roster.csv');
     return form;
   };
-  const preview = await call('POST', '/teacher/students/import/preview', makeForm());
+  const preview = await call('POST', '/admin/students/import/preview', makeForm());
   if (!preview.ok) throw new Error(`演示名册预检失败：${JSON.stringify(preview.errors)}`);
-  await call('POST', '/teacher/students/import', makeForm(), { 'x-roster-preview': preview.previewToken });
+  await call('POST', '/admin/students/import', makeForm(), { 'x-roster-preview': preview.previewToken });
 }
 
 /**
@@ -86,13 +86,8 @@ export async function ensureDemoTeacher(base) {
   }
   await call('POST', `/admin/teachers/${teacher.id}/reset-password`);
 
-  // 登录教师并确保有一份演示名册；没有学生的空库无法发布/作答。
-  const teacherCookie = { value: '' };
-  await apiCall(base, teacherCookie, 'POST', '/auth/teacher/login', {
-    username: DEMO_TEACHER.phone,
-    password: DEMO_TEACHER.phone,
-  });
-  await ensureDemoRoster(base, teacherCookie);
+  // 学生资产由管理员统一维护；演示名册也必须以管理员身份导入。
+  await ensureDemoRoster(base, cookieRef);
 
   return {
     id: teacher.id,

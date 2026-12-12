@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   App as AntApp,
@@ -35,16 +34,16 @@ import {
   UploadOutlined,
   UserAddOutlined,
 } from '@ant-design/icons';
-import { api, del, patch, post } from '../../api';
+import { api, del, patch, post } from '../api';
 import type {
   ManagedClass,
   ManagedStudent,
 
   RosterOverview,
-} from '../../../shared/types';
-import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard } from '../../ui';
-import { formatDate } from '../../format';
-import type { RosterPreviewResult } from '../../../shared/roster-preview';
+} from '../../shared/types';
+import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard } from '../ui';
+import { formatDate } from '../format';
+import type { RosterPreviewResult } from '../../shared/roster-preview';
 
 const { Text } = Typography;
 
@@ -58,8 +57,8 @@ interface ClassForm {
   name: string;
 }
 
-export function TeacherClasses() {
-  const navigate = useNavigate();
+export function ClassManagement({ admin = false }: { admin?: boolean }) {
+  const base = admin ? '/api/admin' : '/api/teacher';
   const { message, modal } = AntApp.useApp();
   const [overview, setOverview] = useState<RosterOverview | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -86,7 +85,7 @@ export function TeacherClasses() {
 
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     try {
-      const data = await api<RosterOverview>('/api/teacher/classes/overview');
+      const data = await api<RosterOverview>(`${base}/classes/overview`);
       if (!isCurrent()) return;
       setOverview(data);
       setLoadFailed(false);
@@ -144,14 +143,14 @@ export function TeacherClasses() {
     setSavingStudent(true);
     try {
       if (editingStudent) {
-        await patch(`/api/teacher/students/${editingStudent.id}`, {
+        await patch(`${base}/students/${editingStudent.id}`, {
           name: values.name.trim(),
           studentNo: values.studentNo.trim(),
           classId: values.classId,
         });
         message.success('学生信息已更新');
       } else {
-        await post('/api/teacher/students', {
+        await post(`${base}/students`, {
           name: values.name.trim(),
           studentNo: values.studentNo.trim(),
           classId: values.classId,
@@ -169,7 +168,7 @@ export function TeacherClasses() {
 
   async function toggleStudentActive(student: ManagedStudent) {
     try {
-      await patch(`/api/teacher/students/${student.id}`, { isActive: !student.isActive });
+      await patch(`${base}/students/${student.id}`, { isActive: !student.isActive });
       message.success(student.isActive ? '已停用该学生登录' : '已恢复该学生登录');
       await load();
     } catch (err) {
@@ -190,7 +189,7 @@ export function TeacherClasses() {
       onOk: async () => {
         try {
           const result = await del<{ deactivated?: boolean; deleted?: boolean }>(
-            `/api/teacher/students/${student.id}`,
+            `${base}/students/${student.id}`,
           );
           if (result.deactivated) message.info('该学生已有作答记录，已停用登录');
           else message.success('学生已删除');
@@ -219,10 +218,10 @@ export function TeacherClasses() {
     setSavingClass(true);
     try {
       if (editingClass) {
-        await patch(`/api/teacher/classes/${editingClass.id}`, { name: values.name.trim() });
+        await patch(`${base}/classes/${editingClass.id}`, { name: values.name.trim() });
         message.success('班级名称已更新');
       } else {
-        await post('/api/teacher/classes', { name: values.name.trim() });
+        await post(`${base}/classes`, { name: values.name.trim() });
         message.success('班级已创建');
       }
       setClassModalOpen(false);
@@ -247,7 +246,7 @@ export function TeacherClasses() {
       cancelText: '取消',
       onOk: async () => {
         try {
-          await del(`/api/teacher/classes/${item.id}`);
+          await del(`${base}/classes/${item.id}`);
           message.success('班级已删除');
           if (classFilter === item.id) setClassFilter('all');
           await load();
@@ -270,6 +269,10 @@ export function TeacherClasses() {
     setImportOpen(true);
   }
 
+  function downloadTemplate() {
+    window.location.assign('/api/admin/roster/template');
+  }
+
   function closeImport() {
     if (importing) return;
     setImportOpen(false);
@@ -283,7 +286,7 @@ export function TeacherClasses() {
     setImporting(true);
     setImportError('');
     try {
-      const response = await fetch('/api/teacher/students/import', {
+      const response = await fetch(`${base}/students/import`, {
         method: 'POST', body: form, headers: { 'X-Roster-Preview': importResult.previewToken }, credentials: 'same-origin',
       });
       const payload = await response.json();
@@ -314,7 +317,7 @@ export function TeacherClasses() {
       resetImport();
       setImporting(true);
       try {
-        const result = await api<RosterPreviewResult>('/api/teacher/students/import/preview', { method: 'POST', body: form });
+        const result = await api<RosterPreviewResult>(`${base}/students/import/preview`, { method: 'POST', body: form });
         setImportFile(currentFile);
         setImportResult(result);
         onSuccess?.({});
@@ -327,7 +330,7 @@ export function TeacherClasses() {
     },
   };
 
-  const classColumns: TableProps<ManagedStudent>['columns'] = [
+  const classColumns: NonNullable<TableProps<ManagedStudent>['columns']> = [
     {
       title: '学号',
       dataIndex: 'studentNo',
@@ -384,10 +387,10 @@ export function TeacherClasses() {
         </Text>
       ),
     },
-    {
+    ...(admin ? [{
       title: '操作',
       width: 118,
-      render: (_, row) => (
+      render: (_: unknown, row: ManagedStudent) => (
         <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
           <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEditStudent(row)}>
             编辑
@@ -421,7 +424,7 @@ export function TeacherClasses() {
           </Dropdown>
         </div>
       ),
-    },
+    }] : []),
   ];
 
   const classCard = (item: ManagedClass) => (
@@ -437,28 +440,30 @@ export function TeacherClasses() {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 text-[14px] font-semibold text-ui-primary [overflow-wrap:anywhere]">{item.name}</div>
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [
-              { key: 'rename', label: '重命名', icon: <EditOutlined /> },
-              { key: 'delete', label: '删除班级', icon: <DeleteOutlined />, danger: true },
-            ],
-            onClick: ({ key, domEvent }) => {
-              domEvent.stopPropagation();
-              if (key === 'rename') openRenameClass(item);
-              if (key === 'delete') removeClass(item);
-            },
-          }}
-        >
-          <IconButton
-            type="text"
-            size="small"
-            icon={<MoreOutlined />}
-            label={`${item.name} 操作`}
-            onClick={(event) => event.stopPropagation()}
-          />
-        </Dropdown>
+        {admin ? (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                { key: 'rename', label: '重命名', icon: <EditOutlined /> },
+                { key: 'delete', label: '删除班级', icon: <DeleteOutlined />, danger: true },
+              ],
+              onClick: ({ key, domEvent }) => {
+                domEvent.stopPropagation();
+                if (key === 'rename') openRenameClass(item);
+                if (key === 'delete') removeClass(item);
+              },
+            }}
+          >
+            <IconButton
+              type="text"
+              size="small"
+              icon={<MoreOutlined />}
+              label={`${item.name} 操作`}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </Dropdown>
+        ) : null}
       </div>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-1">
         <div>
@@ -475,10 +480,10 @@ export function TeacherClasses() {
 
   if (!overview) {
     return (
-      <Page className="teacher-layout-classes">
+      <Page className={admin ? 'admin-classes-page' : 'teacher-layout-classes'}>
         <PageHeader
-          title="班级管理"
-          subtitle="导入班级与学生名册，管理学生登录权限；只有名册中的学生可以登录。"
+          title={<span className="flex items-center gap-2">班级与学生{admin ? null : <Pill tone="gray">只读</Pill>}</span>}
+          subtitle={admin ? '统一维护全校班级和学生名册；教师只能从已配置的班级中选择发布范围。' : '学生名册由管理员统一维护；发布考试时从已配置的班级中选择应考范围。'}
         />
 
         {loadFailed ? <EmptyState title="班级名单暂不可用" action={<Button onClick={() => void load()}>重试</Button>} /> : <Skeleton paragraph={{ rows: 10 }} />}
@@ -490,13 +495,15 @@ export function TeacherClasses() {
   const hasStudents = overview.students.length > 0;
 
   return (
-    <Page className="teacher-layout-classes">
+    <Page className={admin ? 'admin-classes-page' : 'teacher-layout-classes'}>
       <PageHeader
-        title="班级管理"
-        subtitle="支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证，未录入学生无法登录。"
-        extra={
+        title={<span className="flex items-center gap-2">班级与学生{admin ? null : <Pill tone="gray">只读</Pill>}</span>}
+        subtitle={admin
+          ? '支持 Excel / CSV 导入班级与学生；姓名 + 学号是学生登录的唯一凭证。教师只能使用这里配置好的班级和学生。'
+          : '学生名册由管理员统一维护；发布考试时从已配置的班级中选择应考范围。'}
+        extra={admin ? (
           <>
-            <Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=roster')}>
+            <Button icon={<FolderOpenOutlined />} onClick={downloadTemplate}>
               名册模板
             </Button>
             <Button icon={<UploadOutlined />} onClick={openImport}>
@@ -506,7 +513,7 @@ export function TeacherClasses() {
               添加学生
             </Button>
           </>
-        }
+        ) : null}
       />
 
 
@@ -520,11 +527,11 @@ export function TeacherClasses() {
       <Card
         className="mb-4"
         title="班级"
-        extra={
+        extra={admin ? (
           <Button size="small" icon={<PlusOutlined />} onClick={openCreateClass}>
             新建班级
           </Button>
-        }
+        ) : null}
         styles={{ body: { padding: 16 } }}
       >
         {hasClasses ? (
@@ -542,18 +549,20 @@ export function TeacherClasses() {
               <div className="mt-2 text-[11px] text-ui-tertiary">共 {overview.totalStudents} 人</div>
             </button>
             {overview.classes.map(classCard)}
-            <button type="button" className="roster-class-card roster-class-add" onClick={openCreateClass}>
-              <PlusOutlined className="text-[18px] text-[var(--ui-action-primary)]" />
-              <div className="mt-2 text-[12.5px] font-medium text-[var(--ui-action-primary)]">新建班级</div>
-              <div className="mt-1 text-[11px] text-ui-tertiary">创建后即可导入学生</div>
-            </button>
+            {admin ? (
+              <button type="button" className="roster-class-card roster-class-add" onClick={openCreateClass}>
+                <PlusOutlined className="text-[18px] text-[var(--ui-action-primary)]" />
+                <div className="mt-2 text-[12.5px] font-medium text-[var(--ui-action-primary)]">新建班级</div>
+                <div className="mt-1 text-[11px] text-ui-tertiary">创建后即可导入学生</div>
+              </button>
+            ) : null}
           </div>
         ) : (
           <EmptyState
             icon={<TeamOutlined />}
             title="还没有班级"
-            description="先新建班级，或直接导入带「班级」列的 Excel 名单，系统会自动创建班级。"
-            action={
+            description={admin ? '先新建班级，或直接导入带「班级」列的 Excel 名单，系统会自动创建班级。' : '管理员还没有配置班级，请联系管理员导入名册。'}
+            action={admin ? (
               <>
                 <Button type="primary" icon={<PlusOutlined />} onClick={openCreateClass}>
                   新建班级
@@ -562,7 +571,7 @@ export function TeacherClasses() {
                   导入名单
                 </Button>
               </>
-            }
+            ) : null}
           />
         )}
       </Card>
@@ -638,27 +647,27 @@ export function TeacherClasses() {
             pagination={{ pageSize: 12, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
             scroll={{ x: 840 }}
             locale={{ emptyText: <Empty description="当前筛选下没有学生" /> }}
-            onRow={(record) => ({
+            onRow={admin ? (record) => ({
               onClick: () => openEditStudent(record),
               style: { cursor: 'pointer' },
-            })}
+            }) : undefined}
           />
         ) : (
           <div className="p-4">
             <EmptyState
               icon={<FileExcelOutlined />}
               title="名册还是空的"
-              description="下载 Excel 模板，按「班级 / 姓名 / 学号」填写后导入；也可以先新建班级再逐个添加学生。"
-              action={
+              description={admin ? '下载 Excel 模板，按「班级 / 姓名 / 学号」填写后导入；也可以先新建班级再逐个添加学生。' : '管理员还没有导入学生名册，请联系管理员配置班级和学生。'}
+              action={admin ? (
                 <>
-                  <Button icon={<FolderOpenOutlined />} onClick={() => navigate('/teacher/resources?category=roster')}>
+                  <Button icon={<FolderOpenOutlined />} onClick={downloadTemplate}>
                     查看名册模板
                   </Button>
                   <Button type="primary" icon={<UploadOutlined />} onClick={openImport}>
                     导入名单
                   </Button>
                 </>
-              }
+              ) : null}
             />
           </div>
         )}
@@ -731,7 +740,7 @@ export function TeacherClasses() {
             icon={<FolderOpenOutlined />}
             onClick={() => {
               closeImport();
-              navigate('/teacher/resources?category=roster');
+              downloadTemplate();
             }}
           >
             打开名册模板

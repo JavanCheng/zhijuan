@@ -2,9 +2,10 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { all, get, nowIso, run, tx } from '../db.ts';
-import { audit, HttpError, requireTeacher } from '../http.ts';
+import { audit, HttpError, requireAdmin, requireTeacher } from '../http.ts';
 import { hashPassword } from '../password.ts';
 import { parseRosterWorkbook, type ParsedRosterRow } from '../import/students.ts';
+import { readResource, type TeachingResourceRow } from '../resources.ts';
 import type { RosterPreviewResult, RosterPreviewSummary } from '../../shared/roster-preview.ts';
 import type {
   ManagedClass,
@@ -42,6 +43,11 @@ function emptySummary(): RosterPreviewSummary {
     studentsTransferred: 0,
     studentsUnchanged: 0,
   };
+}
+
+function contentDisposition(fileName: string): string {
+  const fallback = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'resource';
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
 function loadOverview(): RosterOverview {
@@ -176,13 +182,35 @@ function createStudentRecord(input: { name: string; studentNo: string; classId: 
 }
 
 export async function classRoutes(app: FastifyInstance): Promise<void> {
+  // 教师只读：发布考试、学情筛选只读取管理员维护的班级与学生。
   app.get('/teacher/classes/overview', async (req) => {
     requireTeacher(req);
     return loadOverview();
   });
 
-  app.post('/teacher/classes', async (req) => {
-    const user = requireTeacher(req);
+  app.get('/admin/classes/overview', async (req) => {
+    requireAdmin(req);
+    return loadOverview();
+  });
+
+  // 管理员统一管理全校班级与学生；教师没有写接口。
+  app.get('/admin/roster/template', async (req, reply) => {
+    requireAdmin(req);
+    const row = get<TeachingResourceRow>(
+      "SELECT * FROM teaching_resources WHERE builtin_key = 'roster-template' AND storage_kind = 'builtin'",
+    );
+    if (!row || !row.is_active) throw new HttpError(404, '名册模板不存在或已停用');
+    const buffer = readResource(row);
+    run('UPDATE teaching_resources SET download_count = download_count + 1 WHERE id = ?', row.id);
+    return reply
+      .header('Content-Type', row.mime_type)
+      .header('Content-Disposition', contentDisposition(row.file_name))
+      .header('Content-Length', buffer.length)
+      .send(buffer);
+  });
+
+  app.post('/admin/classes', async (req) => {
+    const user = requireAdmin(req);
     const body = classSchema.safeParse(req.body);
     if (!body.success) throw new HttpError(400, '班级名称不能为空（1-40 字）');
     if (get('SELECT id FROM classes WHERE name = ?', body.data.name)) {
@@ -200,8 +228,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true, id: res.lastInsertRowid, name: body.data.name };
   });
 
-  app.patch('/teacher/classes/:id', async (req) => {
-    const user = requireTeacher(req);
+  app.patch('/admin/classes/:id', async (req) => {
+    const user = requireAdmin(req);
     const classId = Number((req.params as { id: string }).id);
     const current = get<{ id: number; name: string; grade: string | null }>(
       'SELECT id, name, grade FROM classes WHERE id = ?',
@@ -224,8 +252,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  app.delete('/teacher/classes/:id', async (req) => {
-    const user = requireTeacher(req);
+  app.delete('/admin/classes/:id', async (req) => {
+    const user = requireAdmin(req);
     const classId = Number((req.params as { id: string }).id);
     const current = get<{ id: number; name: string }>('SELECT id, name FROM classes WHERE id = ?', classId);
     if (!current) throw new HttpError(404, '班级不存在');
@@ -239,8 +267,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  app.post('/teacher/students', async (req) => {
-    const user = requireTeacher(req);
+  app.post('/admin/students', async (req) => {
+    const user = requireAdmin(req);
     const body = studentCreateSchema.safeParse(req.body);
     if (!body.success) throw new HttpError(400, '姓名、学号与班级均为必填项');
     const id = createStudentRecord(body.data);
@@ -253,8 +281,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return created;
   });
 
-  app.patch('/teacher/students/:id', async (req) => {
-    const user = requireTeacher(req);
+  app.patch('/admin/students/:id', async (req) => {
+    const user = requireAdmin(req);
     const studentId = Number((req.params as { id: string }).id);
     const current = loadManagedStudent(studentId);
     const body = studentUpdateSchema.safeParse(req.body);
@@ -291,8 +319,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return loadManagedStudent(studentId);
   });
 
-  app.delete('/teacher/students/:id', async (req) => {
-    const user = requireTeacher(req);
+  app.delete('/admin/students/:id', async (req) => {
+    const user = requireAdmin(req);
     const studentId = Number((req.params as { id: string }).id);
     const current = loadManagedStudent(studentId);
     if (current.submissionCount > 0) {
@@ -305,8 +333,8 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true, deleted: true };
   });
 
-  app.post('/teacher/students/import/preview', (req) => processImport(req, false));
-  app.post('/teacher/students/import', (req) => processImport(req, true));
+  app.post('/admin/students/import/preview', (req) => processImport(req, false));
+  app.post('/admin/students/import', (req) => processImport(req, true));
 }
 
 type ExistingStudent = { id: number; name: string; student_no: string; class_id: number | null; is_active: number };
@@ -349,7 +377,7 @@ function signPreview(expires: number, userId: number, fileHash: string, snapshot
 }
 
 async function processImport(req: import('fastify').FastifyRequest, confirm: boolean): Promise<RosterPreviewResult> {
-  const user = requireTeacher(req);
+  const user = requireAdmin(req);
   if (!req.isMultipart()) throw new HttpError(400, '请上传 .xlsx、.xls 或 .csv 文件');
   const file = await req.file();
   if (!file) throw new HttpError(400, '没有收到文件');

@@ -79,19 +79,20 @@
   → POST /admin/teachers { name, phone }
   → 手机号唯一，写入 users.role = teacher、username = phone、password_hash = scrypt(phone)
 
-教师导入名册
-  → POST /teacher/students/import/preview（multipart：.xlsx / .xls / .csv）
+管理员导入名册
+  → POST /admin/students/import/preview（multipart：.xlsx / .xls / .csv）
   → server/import/students.ts 解析表头、兼容「工作表名=班级」
   → 行级校验（必填、长度、文件内学号唯一）
   → 有错误：整批不写入，返回 errors[]
-  → 无错误：返回 summary 与预检令牌（HMAC 绑定教师、文件哈希与当前名册快照，15 分钟有效）
-  → POST /teacher/students/import + x-roster-preview
+  → 无错误：返回 summary 与预检令牌（HMAC 绑定管理员、文件哈希与当前名册快照，15 分钟有效）
+  → POST /admin/students/import + x-roster-preview
   → 事务内创建缺失班级、按学号新增/更新学生、is_active = 1
   → 返回 summary（读取行数、新建/更新/调动/恢复人数）
 ```
 
 > 权限边界：`requireAdmin` 只放行 `role='admin'`，`requireTeacher` 只放行 `role='teacher'`。
 > 管理员与教师互不越权；教师接口不接受管理员会话，管理员接口也不接受教师会话。
+> 班级与学生资产只有管理员写接口；教师端只保留只读的 `GET /teacher/classes/overview`，发布范围、学情筛选和学生画像都从这里读取。
 
 ### 3.1 出卷
 
@@ -215,8 +216,10 @@
 教师 GET /teacher/students/:id/profile
   → 学生历次成绩、班级平均、班级排名、最近一次逐题对比
 教师 GET /teacher/classes/overview
-  → 班级 + 学生名册（含启用/停用、作答记录数）
-教师 POST/PATCH/DELETE /teacher/classes、/teacher/students
+  → 只读班级 + 学生名册（含启用/停用、作答记录数）
+管理员 GET /admin/classes/overview
+  → 完整班级 + 学生名册（批改台、发布范围、学情筛选共用）
+管理员 POST/PATCH/DELETE /admin/classes、/admin/students
   → 班级与学生 CRUD；有作答记录的学生删除时转为停用
 ```
 
@@ -305,7 +308,7 @@
 - 班级/名册不再自动种子化：空库只有管理员。旧版本写入的 3 个演示班 + 36 名学生，仅在「无考试、无提交、数据与演示种子完全一致」时被安全清理，避免用户误以为班级是写死的。
 - 管理员升级：旧版 `admin` 账号实际是教师角色，启动时升级为 `role='admin'`（姓名 `Admin`）；若其名下有考试，会先创建一个教师账号（用户名 `teacher`，密码沿用旧密码）承接历史考试，避免数据丢失。旧默认密码 `123456` 会升级为 `yby19980523`，管理员自行改过的密码保持不变。
 - 学生登录不验证密码：`student_no + name` 命中名册且 `is_active = 1` 即放行；适用于可信课堂，公网部署需加密码或统一身份认证。
-- 名册导入按 `student_no` 做幂等 upsert：已存在则更新姓名/班级并重新启用；文件内重复学号直接阻断整批导入。
+- 管理员名册导入按 `student_no` 做幂等 upsert：已存在则更新姓名/班级并重新启用；文件内重复学号直接阻断整批导入。
 - 教师账号由管理员逐个新增：手机号唯一，同时作为登录账号和初始密码；管理员改手机号时，只有仍处于初始密码状态的账号会同步新密码。
 - 删除教师前检查考试数与试卷资产数：任一大于 0 就拒绝（提示改用停用），不会级联删除成绩；删除时只解除教学资源的上传者关联。
 - 应考范围：发布时写 `exam_audiences` + `exam_participants`；学生列表、取卷、提交都通过 `hasAudienceAccess` / `studentCanAccess` 校验。没有 `exam_audiences` 的历史考试视为对全部启用学生开放。
@@ -356,11 +359,11 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 
 - 路由按角色分区，`RequireRole` 负责未登录跳转与越权重定向；管理员/教师/学生分别跳转 `/admin/login`、`/teacher/login`、`/student/login`，`/login` 为入口选择页。
 - 数据获取用 `fetch` 封装（`src/api.ts`），页面自行管理状态，未引入额外状态库。
-- 管理员端：与教师端共用 `WorkspaceShell`，通过 `admin` 分支切换导航（工作台 / 教师账号）、角色色与账户菜单（无修改密码项）。
-- 教师端：考试管理、试卷库、学情看板、班级管理、教学资源、AI 设置六个一级入口；考试 → 批改列表 → 单份批改的层级导航，学生画像以抽屉呈现。
+- 管理员端：与教师端共用 `WorkspaceShell`，通过 `admin` 分支切换导航（工作台 / 教师账号 / 班级与学生）、角色色与账户菜单（无修改密码项）。
+- 教师端：考试管理、试卷库、学情看板、班级与学生（只读）、教学资源、AI 设置六个一级入口；考试 → 批改列表 → 单份批改的层级导航，学生画像以抽屉呈现。
 - 批改台顶部是考试进度监控：环形图展示已收 / 应收进度，旁边显示未开始 / 答题中 / 已交卷人数、进行中平均答题数、已交卷平均完成度；「正在作答」列表按完成度降序、内部滚动并每 30 秒轮巡。下方表格使用 `/roster` 展示发布时固定的完整应考名单（含未开始），显示每名学生完成度，并支持「未开始」「答题中」等筛选。
 - 考试详情：题目录入先选场景（标准试卷 / 题目答案分开 / AI 智能录入 / 手动新增），只展开对应表单；Word 与 AI 共用同一预览/确认弹窗，AI 未配置模型时直接引导到 AI 设置。
-- 班级管理：班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除；模板统一从教学资源获取。
+- 班级与学生：管理员端使用完整管理页（班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除、下载名册模板）；教师端复用同一页面但只读，不渲染新建、导入、编辑和删除入口。
 - 试卷库：资产列表 + 详情抽屉，维护版本、标签、使用记录；从资产新建未发布考试；使用 `TeacherPaperPreview` 预览任意版本内容。
 - 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
 - 学生端：列表 → 作答（单题 + 答题卡 + 倒计时 + 自动保存）→ 成绩（轮询至发布）。

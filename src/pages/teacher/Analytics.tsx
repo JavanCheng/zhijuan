@@ -898,7 +898,7 @@ export function TeacherAnalytics() {
         extra={
           <>
             <Button icon={<TeamOutlined />} onClick={() => navigate('/teacher/classes')}>
-              班级管理
+              班级与学生
             </Button>
             <Button icon={<DownloadOutlined />} disabled={!canExport} onClick={exportCsv}>
               导出筛选成绩

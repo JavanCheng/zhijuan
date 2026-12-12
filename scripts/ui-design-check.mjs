@@ -9,6 +9,8 @@ import { createServer } from 'vite';
 
 const root = resolve(import.meta.dirname, '..');
 const teacher = { id: 7, role: 'teacher', username: 'fixture', name: '教师'.repeat(96) };
+const admin = { id: 1, role: 'admin', username: 'admin', name: 'Admin' };
+const emptyOverview = { classes: [], students: [], totalStudents: 0, activeStudents: 0, inactiveStudents: 0, unassignedStudents: 0 };
 const title = '超长试卷标题：' + 'LongUnbrokenExamTitle'.repeat(16);
 const exam = {
   id: 17, title, description: 'DescriptionWithoutSpaces'.repeat(16), status: 'draft',
@@ -20,9 +22,8 @@ const responses = new Map([
   ['/api/teacher/exams', [exam]],
   ['/api/auth/runtime', { python: 'fixture', pythonSource: 'fixture', node: 'fixture' }],
   ['/api/teacher/analytics/meta', { classes: [], students: [], exams: [] }],
-  ['/api/teacher/classes/overview', {
-    classes: [], students: [], totalStudents: 0, activeStudents: 0, inactiveStudents: 0, unassignedStudents: 0,
-  }],
+  ['/api/teacher/classes/overview', emptyOverview],
+  ['/api/admin/classes/overview', emptyOverview],
 ]);
 
 const server = await createServer({
@@ -33,7 +34,7 @@ const server = await createServer({
 let browser;
 const failures = [];
 
-async function check(label, action, { signedIn = false, ...options } = {}) {
+async function check(label, action, { signedIn = false, asAdmin = false, ...options } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1360, height: 900 }, colorScheme: 'light', serviceWorkers: 'block', ...options,
   });
@@ -48,7 +49,7 @@ async function check(label, action, { signedIn = false, ...options } = {}) {
     }
     if (!url.pathname.startsWith('/api/')) return route.continue();
     if (req.method() === 'GET' && url.pathname === '/api/auth/me') {
-      return signedIn ? route.fulfill({ json: { user: teacher } }) : route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
+      return signedIn ? route.fulfill({ json: { user: asAdmin ? admin : teacher } }) : route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
     }
     if (req.method() === 'GET' && responses.has(url.pathname)) return route.fulfill({ json: responses.get(url.pathname) });
     unexpected.push(`未模拟的请求：${req.method()} ${url.pathname}`);
@@ -330,13 +331,13 @@ try {
     return `视口/布局宽 ${narrow}，内容区 125% 缩放后 ${enlarged}；禁用非必要过渡；移动导航键盘开闭和回焦`;
   }, { signedIn: true, viewport: { width: 320, height: 800 }, reducedMotion: 'reduce' });
 
-  await check('班级创建成功走全局 Message，创建确认保留弹窗', async (page, base) => {
-    await page.route('**/api/teacher/classes', (route) => {
+  await check('管理员班级创建成功走全局 Message，创建确认保留弹窗', async (page, base) => {
+    await page.route('**/api/admin/classes', (route) => {
       assert.equal(route.request().method(), 'POST');
       assert.equal(route.request().postDataJSON().name, '测试班级');
       return route.fulfill({ status: 201, json: { id: 11, name: '测试班级' } });
     });
-    await page.goto(`${base}/teacher/classes`);
+    await page.goto(`${base}/admin/classes`);
     await page.getByRole('button', { name: '新建班级' }).first().click();
     const dialog = page.getByRole('dialog', { name: '新建班级' });
     await dialog.getByRole('textbox').fill('测试班级');
@@ -344,10 +345,10 @@ try {
     await page.locator('.ant-message-success').getByText('班级已创建').waitFor();
     await checkMessageStyle(page, 'success', 'rgb(232, 255, 245)');
     await dialog.waitFor({ state: 'hidden' });
-  }, { signedIn: true });
+  }, { signedIn: true, asAdmin: true });
 
   await check('真实禁用按钮不可聚焦，且浅/深色与可用状态分离', async (page, base) => {
-    await page.goto(`${base}/teacher/classes`);
+    await page.goto(`${base}/admin/classes`);
     const disabled = page.getByRole('button', { name: '添加学生' });
     await disabled.waitFor();
     const enabled = page.getByRole('button', { name: '导入名单' }).first();
@@ -363,7 +364,7 @@ try {
     assert.equal(dark, 'rgba(255, 255, 255, 0.4)');
     assert.notEqual(dark, await getCss(enabled, 'color'));
     return `${light} / ${dark}`;
-  }, { signedIn: true });
+  }, { signedIn: true, asAdmin: true });
 
   await check('根节点 lang 切换、字体栈与本地字形资源', async (page, base) => {
     const fontResponses = new Set();

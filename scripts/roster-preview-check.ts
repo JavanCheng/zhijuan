@@ -23,15 +23,15 @@ try {
   await app.register(authRoutes, { prefix: '/api' });
   await app.register(classRoutes, { prefix: '/api' });
   const timestamp = nowIso();
-  run("INSERT INTO users (username,password_hash,name,role,phone,created_at) VALUES ('13800001000',?,'老师','teacher','13800001000',?)", hashPassword('test-pass'), timestamp);
+  run("INSERT INTO users (username,password_hash,name,role,created_at) VALUES ('admin-test',?,'管理员','admin',?)", hashPassword('test-pass'), timestamp);
   const baseClass = run("INSERT INTO classes (name,created_at) VALUES ('旧班',?)", timestamp).lastInsertRowid;
   const inactive = run("INSERT INTO users (username,password_hash,name,role,student_no,class_id,is_active,created_at) VALUES ('roster-old','','旧名','student','0001',?,0,?)", baseClass, timestamp).lastInsertRowid;
-  const login = await app.inject({ method: 'POST', url: '/api/auth/teacher/login', payload: { username: '13800001000', password: 'test-pass' } });
+  const login = await app.inject({ method: 'POST', url: '/api/auth/admin/login', payload: { username: 'admin-test', password: 'test-pass' } });
   assert.equal(login.statusCode, 200, login.body);
   const cookies = { sid: login.cookies[0].value };
   const submit = (preview: boolean, rows: string, token?: string) => {
     const boundary = 'roster-test-boundary';
-    return app.inject({ method: 'POST', url: `/api/teacher/students/import${preview ? '/preview' : ''}`, cookies, headers: {
+    return app.inject({ method: 'POST', url: `/api/admin/students/import${preview ? '/preview' : ''}`, cookies, headers: {
       'content-type': `multipart/form-data; boundary=${boundary}`, ...(token ? { 'x-roster-preview': token } : {}),
     }, payload: `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="students.csv"\r\nContent-Type: text/csv\r\n\r\n\uFEFF班级,姓名,学号\r\n${rows}\r\n--${boundary}--\r\n` });
   };

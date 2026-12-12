@@ -4,7 +4,7 @@
 
 ## 1. 这是什么
 
-「智卷」是单机 / 局域网形态的在线测评系统：管理员建教师 → 教师用 Word 或 AI 录入试卷、用 Excel 导入名册 → 学生在线作答 → 客观题自动判分、代码题跑测试点 → 教师逐题校准 → 发布成绩与学情看板。
+「智卷」是单机 / 局域网形态的在线测评系统：管理员建教师并统一导入全校班级与学生名册 → 教师用 Word 或 AI 录入试卷、从已配置班级中选择应考范围 → 学生在线作答 → 客观题自动判分、代码题跑测试点 → 教师逐题校准 → 发布成绩与学情看板。
 
 - 技术栈：React 19 + antd v6 + Tailwind v4 + ECharts 6（Vite 构建）｜ Fastify 5 + TypeScript（tsx 直跑）｜ SQLite（`node:sqlite`）｜ 内置 Python 运行时。
 - 单进程、单 SQLite 文件、无 Redis / Docker / CDN / 外网依赖；目标环境是学校机房或教师机。
@@ -62,7 +62,7 @@ runtime/                内置 Python（gitignored，可选）
 - 所有接口在 `/api` 下；`server/index.ts` 统一注册，静态资源与 SPA 兜底在其后。
 - 三种角色：`admin`、`teacher`、`student`。守卫在 `server/http.ts`：`requireAdmin` / `requireTeacher` / `requireStudent`，只放行对应角色。
 - 教师资源必须按归属校验：考试用 `loadOwnedExam(teacherId, examId)`；试卷资产用 `getPaperRow(teacherId, paperId)`；提交通过 `teacher_id` 校验。新接口不要只凭 id 取数据。
-- 管理员只负责教师账号，不参与出卷、阅卷，也没有读取教师 AI Key 的接口。
+- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生只读页面、选择应考班级，不能新增、改名、导入或删除班级 / 学生。
 - 学生会话是「姓名 + 学号」课堂信任模式；学生可见性由 `exam-lifecycle.ts` 的 `hasAudienceAccess` / `studentCanAccess` 决定。
 - 会话是 HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天）；`currentUser` 每请求回查 `users.is_active`，停用立即生效。
 
@@ -73,7 +73,7 @@ runtime/                内置 Python（gitignored，可选）
 改动代码时必须守住这些不变量：
 
 1. **答案不下发**：学生 DTO 只给题干、选项、空数、公开 / 零分样例，绝不包含 `answer_json`、解析、隐藏测试点。新增学生接口时复用 `serialize.ts` 的 `toQuestionStudent`（当前取卷路由仍是内联组装，改到该处时应优先收敛过去），不要另写一套裁剪逻辑。
-2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。
+2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。班级与学生资产只允许管理员写（`/admin/classes*`、`/admin/students*`），教师端只保留 `GET /teacher/classes/overview` 只读入口。
 3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。撤回发布时必须清空这两张表，避免残留名单。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
 5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。
