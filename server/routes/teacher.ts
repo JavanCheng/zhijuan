@@ -8,7 +8,8 @@ import { examSummary, loadQuestions, loadSections, loadTestCases, parseJson, toQ
 import { sanitize, stripTags } from '../import/html.ts';
 import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
-import { examLifecycle, queueSubmission, reviewRequired, snapshotAudience } from '../exam-lifecycle.ts';
+import { examLifecycle, queueSubmission, snapshotAudience } from '../exam-lifecycle.ts';
+import { reviewRequired } from '../grading/review.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
 import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
@@ -623,12 +624,15 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       submitted_at: string | null;
       answered: number;
       grading_failed: number | null;
+      ai_graded: number;
     }>(
       `SELECT s.id, s.student_id, u.name AS student_name, u.student_no, CASE WHEN ep.student_id IS NOT NULL THEN ep.class_id ELSE u.class_id END AS class_id,
          CASE WHEN ep.student_id IS NOT NULL THEN ep.class_name ELSE c.name END AS class_name,
         s.status, s.auto_score, s.final_score, s.submitted_at,
          (SELECT gt.status = 'failed' FROM grading_tasks gt WHERE gt.submission_id = s.id ORDER BY gt.id DESC LIMIT 1) AS grading_failed,
-        (SELECT COUNT(*) FROM answers a WHERE a.submission_id = s.id AND a.raw_json IS NOT NULL) AS answered
+        (SELECT COUNT(*) FROM answers a WHERE a.submission_id = s.id AND a.raw_json IS NOT NULL) AS answered,
+        (SELECT COUNT(*) FROM answers a WHERE a.submission_id = s.id AND json_valid(a.auto_detail_json)
+           AND COALESCE(json_extract(a.auto_detail_json, '$.aiGraded'), 0) = 1) AS ai_graded
        FROM submissions s
        JOIN users u ON u.id = s.student_id
        LEFT JOIN classes c ON c.id = u.class_id
@@ -661,6 +665,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       answered: r.answered,
       gradingFailed: r.status !== 'graded' && Boolean(r.grading_failed),
       needsReview: r.status === 'graded' ? reviewMap.get(r.id) ?? 0 : 0,
+      aiGraded: r.status === 'graded' ? r.ai_graded : 0,
       questionCount: stats.questionCount,
     }));
   });
@@ -729,6 +734,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
 
     const totalAuto = answers.reduce((s, a) => s + (a.autoScore ?? 0), 0);
     const totalFinal = answers.reduce((s, a) => s + (a.finalScore ?? a.autoScore ?? 0), 0);
+    const aiGraded = answers.filter((a) => a.autoDetail?.aiGraded).length;
 
     return {
       id: sub.id,
@@ -743,6 +749,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       submittedAt: sub.submitted_at,
       answered: answers.filter((a) => a.raw != null).length,
       needsReview: 0,
+      aiGraded,
       questionCount: questions.length,
       examId: sub.exam_id,
       examTitle: sub.exam_title,

@@ -16,7 +16,6 @@ import {
 import type { TableProps } from 'antd';
 import {
   ArrowLeftOutlined,
-  BarChartOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   ReloadOutlined,
@@ -25,11 +24,21 @@ import {
   TrophyOutlined,
 } from '@ant-design/icons';
 import { api, post } from '../../api';
-import type { ExamDetailTeacher, SubmissionRow } from '../../../shared/types';
+import type { AiConfigPublic } from '../../../shared/ai';
+import type { ExamDetailTeacher, QuestionTeacher, SubmissionRow } from '../../../shared/types';
 import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, StatCard, SubmissionStatusTag } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 
 const { Text } = Typography;
+
+function needsManualQuestion(question: QuestionTeacher): boolean {
+  if (question.needsManual || question.type === 'short') return true;
+  if (question.type === 'fill' && question.answer?.kind === 'fill') {
+    return Boolean(question.answer.manualBlanks?.some(Boolean));
+  }
+  if (question.type === 'code') return question.testCases.filter((testCase) => testCase.score > 0).length === 0;
+  return false;
+}
 
 function scoreColor(score: number | null, total: number): string | undefined {
   if (score == null || total <= 0) return undefined;
@@ -54,6 +63,8 @@ export function TeacherGrading() {
   const classFilter = Number(query.get('classId')) || 'all';
   const keyword = query.get('q') ?? '';
   const [lastSync, setLastSync] = useState<string | null>(null);
+  const [aiConfig, setAiConfig] = useState<AiConfigPublic | null>(null);
+  const [aiConfigLoaded, setAiConfigLoaded] = useState(false);
   const request = useRef(0);
 
   function updateQuery(values: Record<string, string | null>) {
@@ -101,6 +112,15 @@ export function TeacherGrading() {
     return () => { active = false; request.current++; };
   }, [load]);
 
+  useEffect(() => {
+    let active = true;
+    api<{ config: AiConfigPublic | null }>('/api/teacher/ai/config')
+      .then((result) => { if (active) setAiConfig(result.config); })
+      .catch(() => { if (active) setAiConfig(null); })
+      .finally(() => { if (active) setAiConfigLoaded(true); });
+    return () => { active = false; };
+  }, []);
+
   const polling = exam?.status === 'published' || (exam?.progress.grading ?? 0) > 0;
   useEffect(() => {
     if (!polling) return;
@@ -135,7 +155,8 @@ export function TeacherGrading() {
           return exam.totalScore > 0 && (score / exam.totalScore) * 100 >= 60;
         }).length
       : 0;
-    return { submitted: submitted.length, graded: graded.length, review: review.length, avg, pass };
+    const aiGraded = list.reduce((sum, row) => sum + row.aiGraded, 0);
+    return { submitted: submitted.length, graded: graded.length, review: review.length, aiGraded, avg, pass };
   }, [rows, exam]);
 
   const visible = useMemo(() => {
@@ -148,38 +169,6 @@ export function TeacherGrading() {
       return true;
     });
   }, [rows, filter, classFilter, keyword]);
-
-  async function confirmAuto() {
-    let impact: { answerCount: number; submissionCount: number };
-    try {
-      impact = await api(`/api/teacher/exams/${examId}/confirm-auto`);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '无法预览确认范围');
-      return;
-    }
-    if (!impact.answerCount) {
-      void message.info('没有可批量确认的自动评分');
-      return;
-    }
-    modal.confirm({
-      title: '确认全部自动分',
-      content: `预计确认 ${impact.submissionCount} 份答卷中 ${impact.answerCount} 道无需人工复核的题。不会覆盖人工评分。`,
-      okText: '确认',
-      cancelText: '取消',
-      onOk: async () => {
-        setBusy(true);
-        try {
-          const result = await post<{ changed: number; submissionCount: number }>(`/api/teacher/exams/${examId}/confirm-auto`);
-          void message.success(`已确认 ${result.submissionCount} 份答卷、${result.changed} 道题`);
-          await load();
-        } catch (err) {
-          void message.error(err instanceof Error ? err.message : '操作失败');
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
-  }
 
   function endExam() {
     if (!exam) return;
@@ -241,6 +230,8 @@ export function TeacherGrading() {
     );
   }
 
+  const manualQuestionCount = exam.questions.filter(needsManualQuestion).length;
+
   const columns: TableProps<SubmissionRow>['columns'] = [
     {
       title: '学生',
@@ -290,10 +281,15 @@ export function TeacherGrading() {
       ),
     },
     {
-      title: '待校准',
-      width: 92,
+      title: '评分状态',
+      width: 116,
       render: (_, row) =>
-        row.needsReview > 0 ? <Pill tone="amber">{row.needsReview} 题</Pill> : <Text type="secondary">—</Text>,
+        row.needsReview > 0 || row.aiGraded > 0 ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {row.needsReview > 0 ? <Pill tone="amber">待人工 {row.needsReview} 题</Pill> : null}
+            {row.aiGraded > 0 ? <Pill tone="blue">AI 初评 {row.aiGraded} 题</Pill> : null}
+          </div>
+        ) : <Text type="secondary">—</Text>,
     },
     {
       title: '提交时间',
@@ -352,14 +348,7 @@ export function TeacherGrading() {
         }
         extra={
           <>
-            <Button icon={<BarChartOutlined />} onClick={() => navigate(`/teacher/analytics?examId=${exam.id}`)}>
-              学情看板
-            </Button>
-            <Button onClick={() => navigate(`/teacher/exam/${exam.id}`)}>试卷预览</Button>
             {exam.status === 'published' ? <Button loading={busy} onClick={endExam}>结束考试</Button> : null}
-            <Button loading={busy} onClick={confirmAuto}>
-              确认全部自动分
-            </Button>
             <Button
               type={exam.resultsPublished ? 'default' : 'primary'}
               danger={exam.resultsPublished}
@@ -391,12 +380,12 @@ export function TeacherGrading() {
           hint={`评分中 ${exam.progress.grading} 人 · 异常 ${exam.progress.failed} 人`}
         />
         <StatCard
-          label="需要人工校准"
+          label="待人工处理"
           value={stats.review}
           suffix="人"
           icon={<ClockCircleOutlined />}
           tone={stats.review ? 'amber' : 'gray'}
-          hint={stats.review ? '优先处理简答与代码题' : '暂无待校准答卷'}
+          hint={stats.review ? 'AI 初评失败或需人工判断' : stats.aiGraded ? `AI 已初评 ${stats.aiGraded} 题，可直接修改` : '暂无待人工答卷'}
         />
         <StatCard
           label="平均分"
@@ -412,6 +401,17 @@ export function TeacherGrading() {
         <Alert className="mb-4" type="warning" showIcon title="刷新失败，仍显示上次数据"
           description={lastSync ? `上次更新：${formatDate(lastSync)}` : undefined}
           action={<Button icon={<ReloadOutlined />} onClick={() => void load()}>重试</Button>} />
+      ) : null}
+
+      {aiConfigLoaded && !aiConfig && manualQuestionCount > 0 ? (
+        <Alert
+          className="mb-4"
+          type="info"
+          showIcon
+          title="主观题还没有 AI 初评"
+          description="还没有配置模型服务。简答、主观填空等题目会保留为人工评分；配置后 AI 会先给初评分，可再人工修改。"
+          action={<Button size="small" onClick={() => navigate('/teacher/ai')}>配置 AI</Button>}
+        />
       ) : null}
 
       <Card className="mb-4" styles={{ body: { padding: '14px 16px' } }}>
@@ -466,7 +466,7 @@ export function TeacherGrading() {
             showSizeChanger: false,
             showTotal: (total) => `共 ${total} 份答卷`,
           }}
-          scroll={{ x: 980 }}
+          scroll={{ x: 1000 }}
           locale={{
             emptyText:
               rows.length === 0

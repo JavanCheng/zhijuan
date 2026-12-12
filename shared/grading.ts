@@ -143,6 +143,7 @@ export function gradeObjective(q: GradableQuestion, raw: StudentAnswer | null): 
             expected: accepted.join(' / '),
             got: got[i] ?? '（空）',
             note: '言之有理即给分，需教师评分',
+            manual: true,
           });
         }
         const ok = fillMatches(accepted, got[i] ?? '');

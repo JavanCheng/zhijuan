@@ -131,10 +131,15 @@
        → submission.status = grading
        → grading_tasks 插入 pending
   → worker 轮询取任务 → 逐题判分 → 写 answers.auto_*
+       → 客观题自动确认（final_score = auto_score）；代码题未满分保留复核
+       → 主观题调用教师配置的 AI 初评，写 final_score + autoDetail.aiGraded
+       → AI 未配置 / 调用失败 / 返回非法 JSON：保留人工评分
        → submission.status = graded
        → 失败时 task = failed、submission 回到 submitted，教师可重试
   → 学生端轮询 /student/submissions/:id 直到 graded
 ```
+
+主观题 AI 初评按「一份答卷一次批量请求」执行（每批最多 8 题），只发送题号、题型、题干纯文本、参考答案、学生作答与本次需要评价的分数上限，不发送学生姓名。模型输出按不可信输入处理：解析 JSON、按 seq / questionId 匹配、分数夹到 `[0, maxScore]`。AI 初评分直接写入 `answers.final_score` 并在 `auto_detail_json` 标记 `aiGraded`、`aiComment`、`aiBaseScore`；教师改分后以 `final_score` 为准，原始 AI 标记保留。
 
 考试结束时教师选择未交草稿的处理方式：`collect` 用最后保存的答案排队评分，`discard` 把答卷标记为 `discarded`（保留草稿便于审计，但不计入成绩与看板）。学生端倒计时取「开始时间 + 时长」与 `end_at` 的较早者；服务端提交时只兜底校验 `end_at`（60 秒容差）。
 
@@ -147,14 +152,18 @@
        → 更新 answers.final_score
        → 重算 submission.final_score = Σ COALESCE(final, auto)
        → 写 audit_logs
-  → GET/POST /teacher/exams/:id/confirm-auto（未人工改分的题按自动分确认）
+  → 自动分与 AI 初评分已由 worker 定分；GET/POST /teacher/exams/:id/confirm-auto 仅保留为补确认接口
   → GET /teacher/exams/:id/progress（未开始 / 进行中 / 评分中 / 异常 / 待复核 / 已定稿）
   → POST /teacher/submissions/:id/retry-grading（仅评分失败时）
   → POST /teacher/exams/:id/publish-results
        → 必须已结束、有已交卷成绩，且没有进行中 / 评分中 / 异常 / 待复核的答卷
 ```
 
-「待复核」由 SQL 表达式统一判定（`server/exam-lifecycle.ts` 的 `reviewRequired`）：`needs_manual`、简答题、自动分为空、代码题未拿满分、或评分证据里标了 `needsManual` / `runtimeError` 的答题记录。发布成绩前的门槛与批改台、进度统计使用同一口径，避免前端各算一套。
+「待复核」由 SQL 表达式统一判定（`server/grading/review.ts` 的 `reviewRequired`）：`needs_manual`、简答题、自动分为空、代码题未拿满分、AI 初评失败（`needsManual`）、或运行时异常（`runtimeError`）的答题记录。代码题部分分仍保留人工复核；AI 初评成功的题因已有最终分，不会再进入待复核。发布成绩前的门槛与批改台、进度统计使用同一口径，避免前端各算一套。
+
+未作答的主观题在评分时直接记 0 分，不进入 AI 初评，也不阻塞发布。未配置 AI 时，主观题保留为人工评分；批改台会提示配置入口。
+
+服务启动时还会对历史答卷做一次幂等补确认：把无需复核的 `auto_score` 补写为 `final_score`，避免升级后因为「确认全部自动分」入口消失而卡住旧数据；需要人工处理的题不受影响。
 
 ### 3.4 图片与媒体
 
@@ -236,7 +245,7 @@
 - **自定义地址**：不预置服务商，教师直接填写地址和模型；OpenAI 兼容协议同时覆盖 Ollama、vLLM、学校自建网关等。
 - **地址归一**：`baseUrl` 去掉末尾斜杠后，按协议补全 `/chat/completions`、`/responses`、`/v1/messages` 或 `/v1beta/models/<model>:generateContent`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
-- **消费者已接入**：AI 试卷录入（3.8）通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
+- **消费者已接入**：AI 试卷录入（3.8）与主观题 AI 初评（3.2）都通过 `callTeacherModel` 调用教师自己的模型；后续 AI 功能也应复用该入口，不要各自拼 HTTP 或读明文 Key。
 - **安全边界**：地址由教师填写、由本机服务端发起请求；公网部署时应在反向代理或网络层限制不必要的出站访问。
 
 ### 3.8 AI 试卷录入
@@ -299,7 +308,7 @@
 - 教师账号由管理员逐个新增：手机号唯一，同时作为登录账号和初始密码；管理员改手机号时，只有仍处于初始密码状态的账号会同步新密码。
 - 删除教师前检查考试数与试卷资产数：任一大于 0 就拒绝（提示改用停用），不会级联删除成绩；删除时只解除教学资源的上传者关联。
 - 应考范围：发布时写 `exam_audiences` + `exam_participants`；学生列表、取卷、提交都通过 `hasAudienceAccess` / `studentCanAccess` 校验。没有 `exam_audiences` 的历史考试视为对全部启用学生开放。
-- 评分「待复核」口径集中在 `server/exam-lifecycle.ts` 的 `reviewRequired`，批改列表、进度统计、发布门槛共用，避免各处 SQL 漂移。
+- 评分「待复核」口径集中在 `server/grading/review.ts` 的 `reviewRequired`，批改列表、进度统计、发布门槛共用，避免各处 SQL 漂移。
 - 上传上限：请求体 55MB、multipart 单文件 50MB / 最多 2 个文件；AI 试卷 50MB，标准试卷与教学资源单文件 20MB，名册 10MB，单题图片 10MB。超过上限由 Fastify 或路由返回 413 / 400。
 - AI 配置：`teacher_ai_configs` 每位教师一行，Key 为 AES-256-GCM 密文 + 末四位提示；加密密钥由 `data/.secret` 派生，换机或删除该文件后旧 Key 无法解密。
 
@@ -395,7 +404,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 | 沙箱加固（P0） | 在 `server/runner/run.ts` spawn 前清洗环境变量、设置工作目录黑名单、限制网络与内存；保持 `runProgram` 签名不变 |
 | Docker 沙箱 | 实现 `CodeRunner` 接口，替换 `server/runner/run.ts` 的调用处 |
 | C++ / Java | runner 增加编译步骤与镜像；`CodeSpec.languages` 已支持多语言 |
-| AI 辅助评分 | worker 中对 `short` 题调用 `callTeacherModel` 产出 `suggestedScore`，教师确认后才写 `final_score` |
+| AI 初评增强 | 增加批量复核队列、模型 / 成本统计与按题型开关；现有 `server/grading/ai-grade.ts` 已负责初评分与失败回退 |
 | AI 录入增强 | 接入 PDF 文本抽取 / OCR / 多模态模型，处理扫描件与题目图片；在现有 `ImportResult` 管线上扩展 |
 | 题库 / 组卷 | 在 `paper_versions.content_json` 之上增加知识点/能力标签，或把题目拆成独立题库表再组卷 |
 | Excel 导出 | 看板已提供 CSV；新增 xlsx 可复用 `/teacher/analytics` 的学生行数据 |

@@ -1,13 +1,9 @@
 import { all, get, nowIso, run } from './db.ts';
 import { HttpError, type ExamRow } from './http.ts';
 import { enqueueGrading } from './grading/worker.ts';
+import { reviewRequired } from './grading/review.ts';
 import type { ExamAudience, ExamAudienceInput, ExamProgress } from '../shared/types.ts';
 
-export const reviewRequired = `(q.needs_manual = 1 OR q.type = 'short' OR a.auto_score IS NULL
-  OR (q.type = 'code' AND a.auto_score < q.score)
-  OR CASE WHEN json_valid(a.auto_detail_json) THEN
-    COALESCE(json_extract(a.auto_detail_json, '$.needsManual'), 0) = 1
-    OR json_extract(a.auto_detail_json, '$.runtimeError') IS NOT NULL ELSE 0 END)`;
 
 export const hasAudienceAccess = `(NOT EXISTS (SELECT 1 FROM exam_audiences ea WHERE ea.exam_id = e.id)
   OR EXISTS (SELECT 1 FROM exam_participants ep WHERE ep.exam_id = e.id AND ep.student_id = ?))`;

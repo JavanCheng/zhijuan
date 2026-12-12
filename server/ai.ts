@@ -1,6 +1,6 @@
 // 教师 AI 配置：加密保存 API Key，并对外提供统一的模型调用入口。
 // 其他功能只需要 callTeacherModel(teacherId, messages)，不必关心地址与密钥。
-// 注意：当前版本还没有任何业务功能调用它，接入新功能时不要绕过这一入口。
+// 当前 AI 试卷录入与主观题初评都通过这一入口；新增 AI 功能不要绕过它。
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { get, nowIso, run } from './db.ts';
 import { cookieSecret } from './auth.ts';

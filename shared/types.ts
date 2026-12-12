@@ -199,6 +199,8 @@ export interface GradeItem {
   got?: string;
   note?: string;
   visible?: boolean;
+  /** 这一项需要人工判断（例如「言之有理即给分」的填空），AI 初评时会单独处理 */
+  manual?: boolean;
 }
 
 export interface GradeDetail {
@@ -206,6 +208,12 @@ export interface GradeDetail {
   items: GradeItem[];
   needsManual?: boolean;
   runtimeError?: string;
+  /** 主观题由教师配置的 AI 给出初评分；最终分已写入 answers.final_score，可人工修改 */
+  aiGraded?: boolean;
+  aiScore?: number;
+  aiBaseScore?: number;
+  aiComment?: string;
+  aiError?: string;
 }
 
 export interface AnswerTeacher {
@@ -233,6 +241,8 @@ export interface SubmissionRow {
   answered: number;
   gradingFailed?: boolean;
   needsReview: number;
+  /** 这份答卷中由 AI 初评的题目数；用于列表提示，不阻塞发布 */
+  aiGraded: number;
   questionCount: number;
 }
 

@@ -75,10 +75,11 @@ export function TeacherSubmission() {
   const answerOf = (questionId: number) => data?.answers.find((a) => a.questionId === questionId);
 
   const totals = useMemo(() => {
-    if (!data) return { auto: 0, final: 0, graded: 0 };
+    if (!data) return { auto: 0, final: 0, graded: 0, ai: 0 };
     let auto = 0;
     let final = 0;
     let graded = 0;
+    let ai = 0;
     for (const q of data.questions) {
       const a = data.answers.find((x) => x.questionId === q.id);
       auto += a?.autoScore ?? 0;
@@ -86,8 +87,9 @@ export function TeacherSubmission() {
       const value = draft ? Number(draft.score) : (a?.finalScore ?? a?.autoScore ?? 0);
       final += Number.isFinite(value) ? value : 0;
       if (a?.finalScore != null) graded += 1;
+      if (a?.autoDetail?.aiGraded) ai += 1;
     }
-    return { auto, final, graded };
+    return { auto, final, graded, ai };
   }, [data, drafts]);
 
   async function save(question: QuestionTeacher) {
@@ -188,7 +190,9 @@ export function TeacherSubmission() {
             const draft = drafts[q.id];
             const detail: GradeDetail | null = answer?.autoDetail ?? null;
             const items = detail?.items ?? [];
-            const isManual = q.needsManual || q.type === 'short';
+            const aiGraded = Boolean(detail?.aiGraded);
+            const showAiError = Boolean(detail?.aiError) && answer?.finalScore == null;
+            const isManual = !aiGraded && answer?.finalScore == null && (q.needsManual || q.type === 'short' || Boolean(detail?.needsManual));
             const answered = !!answer?.raw;
             const tone = questionTone(q);
             const section = q.sectionIndex != null ? data.sections.find((s) => s.index === q.sectionIndex) : undefined;
@@ -208,10 +212,11 @@ export function TeacherSubmission() {
                     第 {q.seq} 题
                   </span>
                   <TypeTag type={q.type} />
-                  {isManual ? <Pill tone="amber">需人工评分</Pill> : null}
+                  {aiGraded ? <Pill tone="blue">AI 初评</Pill> : isManual ? <Pill tone="amber">需人工评分</Pill> : null}
+                  {showAiError ? <Pill tone="red">AI 初评失败</Pill> : null}
                   {!answered ? <Pill tone="red">未作答</Pill> : null}
                   <span className="ml-auto text-[12.5px] text-ui-secondary">
-                    满分 {scoreText(q.score)} · 自动得分 {scoreText(answer?.autoScore)}
+                    满分 {scoreText(q.score)} · {aiGraded ? 'AI 初评' : '自动得分'} {scoreText(answer?.autoScore)}
                   </span>
                 </div>
 
@@ -242,9 +247,28 @@ export function TeacherSubmission() {
                   <div className="answer-panel">{formatAnswerSpec(q.type, q.answer, q.options)}</div>
                 </div>
 
+                {aiGraded ? (
+                  <div className="mt-3.5 rounded-xl border border-[var(--ui-border-strong)] bg-ui-subtle p-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-medium text-ui-secondary">AI 初评</span>
+                      <Pill tone="blue">可人工修改</Pill>
+                    </div>
+                    <div className="mt-1.5 text-[12.5px] leading-6 text-ui-secondary">
+                      {detail?.aiComment || 'AI 已根据参考答案给出初评分。'}
+                    </div>
+                    <div className="mt-1 text-[11px] text-ui-tertiary">已计入总分，可在下方修改分数后保存。</div>
+                  </div>
+                ) : null}
+
+                {showAiError ? (
+                  <div className="mt-3.5 rounded-xl border border-[var(--ui-status-danger-accent)] bg-[var(--ui-status-danger-bg)] p-3.5 text-[12.5px] leading-6 text-ui-secondary">
+                    AI 初评未完成：{detail?.aiError}。请人工评分。
+                  </div>
+                ) : null}
+
                 {items.length ? (
                   <div className="mt-3.5">
-                    <div className="mb-1.5 text-[12px] text-ui-secondary">自动评分依据</div>
+                    <div className="mb-1.5 text-[12px] text-ui-secondary">{aiGraded ? '评分依据' : '自动评分依据'}</div>
                     <div className="grid gap-2">
                       {items.map((item, idx) => (
                         <div
@@ -369,15 +393,21 @@ export function TeacherSubmission() {
 
             <div className="grid gap-2 text-[12.5px]">
               <div className="flex justify-between">
-                <Text type="secondary">自动评分合计</Text>
+                <Text type="secondary">自动 · AI 评分合计</Text>
                 <strong>{scoreText(totals.auto)}</strong>
               </div>
               <div className="flex justify-between">
-                <Text type="secondary">已人工确认</Text>
+                <Text type="secondary">已定分</Text>
                 <strong>
                   {totals.graded} / {data.questions.length} 题
                 </strong>
               </div>
+              {totals.ai > 0 ? (
+                <div className="flex justify-between">
+                  <Text type="secondary">其中 AI 初评</Text>
+                  <strong>{totals.ai} 题</strong>
+                </div>
+              ) : null}
               <div className="flex justify-between">
                 <Text type="secondary">作答进度</Text>
                 <strong>
@@ -428,7 +458,7 @@ export function TeacherSubmission() {
             </div>
 
             <Text type="secondary" style={{ fontSize: 11.5, lineHeight: 1.8, display: 'block', marginTop: 12 }}>
-              修改分数后点「保存本题」立即生效，所有改动都会写入审计日志。
+              AI 初评会计入总分，可修改后点「保存本题」；所有改动都会写入审计日志。
             </Text>
 
             <Button block className="mt-3" onClick={() => navigate(`/teacher/exam/${data.examId}/grading${gradingSearch}`)}>

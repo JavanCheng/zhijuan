@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from './password.ts';
+import { reviewRequired } from './grading/review.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
@@ -226,6 +227,22 @@ ensureColumn('users', 'phone', 'phone TEXT');
 ensureColumn('users', 'teacher_password_state', "teacher_password_state TEXT CHECK (teacher_password_state IN ('default', 'custom'))");
 // AI 配置新增协议类型；旧配置默认按 OpenAI 兼容协议处理
 ensureColumn('teacher_ai_configs', 'protocol', "protocol TEXT NOT NULL DEFAULT 'openai'");
+// 自动分默认确认：升级后不再提供「确认全部自动分」按钮。
+// 只处理无需复核的题；主观题、AI 初评失败、代码题未满分等仍保留人工处理。
+run(
+  `UPDATE answers SET final_score = auto_score, graded_at = COALESCE(graded_at, ?)
+   WHERE id IN (
+     SELECT a.id FROM answers a JOIN questions q ON q.id = a.question_id
+     WHERE a.final_score IS NULL AND a.auto_score IS NOT NULL AND NOT (${reviewRequired})
+   )`,
+  new Date().toISOString(),
+);
+run(
+  `UPDATE submissions SET final_score = COALESCE(
+     (SELECT SUM(COALESCE(a.final_score, a.auto_score, 0)) FROM answers a WHERE a.submission_id = submissions.id), 0
+   )
+   WHERE final_score IS NULL AND status = 'graded'`,
+);
 // 术语统一：早期试卷版本说明里的“导入”改为“录入”
 run("UPDATE paper_versions SET note = '从 Word 录入' WHERE note = '从 Word 导入'");
 run("UPDATE paper_versions SET note = '从考试归档' WHERE note = '从考试导入'");
