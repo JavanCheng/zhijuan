@@ -106,5 +106,5 @@ for (const url of lanUrls) console.log(`  局域网访问 ${url}`);
 console.log(`  数据文件   ${path.join(DATA_DIR, 'app.db')}`);
 console.log(`  代码运行时 ${runtime.python ? `Python ✓ (${runtime.pythonSource})` : '未配置 Python（代码题将无法评测）'}`);
 console.log('  管理员     admin / yby19980523（教师账号由管理员在后台创建）');
-console.log('  学生账号   由教师导入名册后，学生用姓名 + 学号登录');
+console.log('  学生账号   由管理员导入名册后，学生用姓名 + 学号登录');
 console.log('');
