@@ -29,6 +29,7 @@ export function snapshotAudience(examId: number, audience: ExamAudienceInput): E
   return { type: audience.type, classIds, studentCount: inserted.changes };
 }
 
+/** 按发布快照（若有）或全部应考记录计算进度；无快照时 expected / notStarted 为 null。 */
 export function examLifecycle(exam: ExamRow): { audience: ExamAudience | null; progress: ExamProgress } {
   const record = get<{ type: 'classes' | 'school'; class_ids_json: string; count: number }>(
     `SELECT ea.type, ea.class_ids_json, (SELECT COUNT(*) FROM exam_participants ep WHERE ep.exam_id = ea.exam_id) AS count

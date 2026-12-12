@@ -674,7 +674,8 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     }));
   });
 
-  // 批改台的完整应考名单：发布时固定的应考学生即使还没进入考试，也要出现在表格里。
+  // 批改台完整应考名单：有发布快照时以 exam_participants 为准（含未开始）；
+  // 无快照的历史考试回退为当前启用学生 + 已有提交的停用学生。
   app.get('/teacher/exams/:id/roster', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));

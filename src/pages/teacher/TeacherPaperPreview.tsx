@@ -110,7 +110,7 @@ function CodeReference({ question, reference }: { question: QuestionTeacher; ref
     <>
       <div className="teacher-paper-code">
         <div className="teacher-paper-code-bar"><strong>参考代码</strong>{languages.length > 0 && <span>{languages.join(' / ')}</span>}</div>
-        {reference ? <pre tabIndex={0}><code>{reference}</code></pre> : <div className="teacher-paper-code-empty"><NoReference>{question.needsManual ? '未提供参考代码 · 由教师人工评分' : '未提供参考代码 · 根据测试点评分'}</NoReference></div>}
+        {reference ? <pre tabIndex={0}><code>{reference}</code></pre> : <div className="teacher-paper-code-empty"><NoReference>{question.needsManual ? '未提供参考代码 · AI 初评 / 教师评分' : '未提供参考代码 · 根据测试点评分'}</NoReference></div>}
       </div>
       {!!samples.length && <details className="teacher-paper-samples">
         <summary>学生可见的输入输出样例（{samples.length}）</summary>
@@ -143,8 +143,8 @@ function AnswerPreview({ question }: { question: QuestionTeacher }) {
         return <li key={index}>
           <span className="teacher-paper-blank-label">第 {index + 1} 空{fill.blankScores?.[index] != null && <small>{scoreText(fill.blankScores[index])} 分</small>}</span>
           <div className="teacher-paper-blank-answer">
-            {variants.length ? <><div className="teacher-paper-answer-value">{variants[0]}</div>{variants.length > 1 && <div className="teacher-paper-answer-note">也接受：{variants.slice(1).join('；')}</div>}</> : <NoReference>{fill.manualBlanks?.[index] ? '开放答案 · 由教师人工评分' : undefined}</NoReference>}
-            {!!variants.length && fill.manualBlanks?.[index] && <div className="teacher-paper-answer-note">此空由教师人工评分</div>}
+            {variants.length ? <><div className="teacher-paper-answer-value">{variants[0]}</div>{variants.length > 1 && <div className="teacher-paper-answer-note">也接受：{variants.slice(1).join('；')}</div>}</> : <NoReference>{fill.manualBlanks?.[index] ? '开放答案 · AI 初评 / 教师评分' : undefined}</NoReference>}
+            {!!variants.length && fill.manualBlanks?.[index] && <div className="teacher-paper-answer-note">此空需人工复核</div>}
           </div>
         </li>;
       })}
@@ -152,7 +152,7 @@ function AnswerPreview({ question }: { question: QuestionTeacher }) {
   }
   const reference = answer?.kind === 'reference' ? answer.text.trim() : '';
   if (question.type === 'code') return <CodeReference question={question} reference={reference} />;
-  return reference ? <div className="teacher-paper-reference-text">{reference}</div> : <NoReference>{question.needsManual ? '未提供参考答案 · 由教师人工评分' : undefined}</NoReference>;
+  return reference ? <div className="teacher-paper-reference-text">{reference}</div> : <NoReference>{question.needsManual ? '未提供参考答案 · AI 初评 / 教师评分' : undefined}</NoReference>;
 }
 
 export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam.status === 'draft', actions }: TeacherPaperPreviewProps) {
@@ -231,7 +231,7 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
                       <div className="teacher-paper-question-header">
                         <span className="teacher-paper-number" aria-hidden="true">{question.seq}</span>
                         <h4 id={`${id}-question-${question.id}`}><span className="sr-only">第 {question.seq} 题 · </span>{typeLabel(question.type)}</h4>
-                        {question.needsManual && <span className="teacher-paper-manual">人工评分</span>}
+                        {question.needsManual && <span className="teacher-paper-manual">需人工复核</span>}
                         <span className="teacher-paper-score">{scoreText(question.score)} 分</span>
                       </div>
                       <div className="stem teacher-paper-stem" dangerouslySetInnerHTML={{ __html: question.stemHtml }} />

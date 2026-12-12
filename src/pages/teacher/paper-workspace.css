@@ -10,7 +10,7 @@
 .paper-edit-html:focus-visible { outline: 2px solid var(--ui-action-primary); outline-offset: 1px; }
 .paper-edit-option { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; align-items: center; }
 
-/* 题目列表里的图片缩略图：让老师导入后能直接确认图片是否保留 */
+/* 题目列表里的图片缩略图：让老师录入后能直接确认图片是否保留 */
 .paper-stem-cell { display: grid; gap: 7px; min-width: 0; }
 .paper-stem-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .paper-stem-thumb { border: 1px solid var(--ui-border-default); border-radius: 7px; background: var(--ui-surface-subtle); object-fit: cover; }

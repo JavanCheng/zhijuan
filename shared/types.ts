@@ -13,7 +13,7 @@ export const QUESTION_TYPE_LABEL: Record<QuestionType, string> = {
   code: '代码题',
 };
 
-/** 可自动判分的题型；代码题需有计分测试点，简答题始终人工。 */
+/** 可由客观判分器自动判分的题型；代码题需有计分测试点。简答题不在此列，走 AI 初评或教师评分。 */
 export const AUTO_GRADED: QuestionType[] = ['single', 'multiple', 'truefalse', 'fill', 'code'];
 
 export type ExamStatus = 'draft' | 'published' | 'closed';
@@ -28,7 +28,7 @@ export interface Option {
  * 客观题答案。各字段都向后兼容：老数据只带 kind + 主体字段。
  * - choice.missedDeduct：漏选扣分（每个漏选扣多少分），不填表示必须全对。
  * - fill.blankScores：逐空分值（缺省按满分平均分配）。
- * - fill.manualBlanks：该空「言之有理即给分」，只能人工评分。
+ * - fill.manualBlanks：该空「言之有理即给分」，需人工复核；配置 AI 时可先给初评分。
  */
 export type AnswerSpec =
   | { kind: 'choice'; keys: string[]; missedDeduct?: number }
@@ -82,7 +82,7 @@ export interface QuestionTeacher {
   testCases: TestCase[];
   /** 所属大题序号（对应 ExamDetailTeacher.sections[].index），null 表示独立题目 */
   sectionIndex: number | null;
-  /** 需要教师人工评分（简答、无测试点的代码题、含「言之有理」空的填空题） */
+  /** 需要人工复核（简答、无测试点的代码题、含「言之有理」空的填空题）；配置 AI 时可先初评 */
   needsManual: boolean;
 }
 
@@ -132,6 +132,12 @@ export interface ExamAudience {
   studentCount: number;
 }
 
+/**
+ * 考试进度口径：批改列表、进度条、监控与发布门槛共用。
+ * - expected / notStarted：历史考试没有发布快照时为 null；
+ * - discarded 草稿保留在作答记录中，不计入 submitted；它已占用应考名额，因此不再算作 notStarted；
+ * - needsReview 使用 reviewRequired 且 final_score IS NULL，AI 初评成功后不再计入。
+ */
 export interface ExamProgress {
   expected: number | null;
   notStarted: number | null;
@@ -158,7 +164,7 @@ export interface ExamDetailTeacher extends ExamSummary {
   questions: QuestionTeacher[];
   sections: QuestionSection[];
   submissionCount: number;
-  /** 从试卷库复用的来源；草稿录入后也会自动沉淀为试卷资产 */
+  /** 从试卷库复用的来源；没有来源时，考试发布后会自动沉淀为试卷资产 */
   paper: PaperLink | null;
 }
 

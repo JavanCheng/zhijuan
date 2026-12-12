@@ -101,7 +101,7 @@ function loadOverview(activeOnly = false): RosterOverview {
     submissionCount: row.submission_count,
   }));
 
-  // 教师端不展示停用账号、未分班学生和空班级，只保留可用来发布 / 筛选的资产。
+  // 教师端只返回启用且已分班的学生；班级只保留至少有一名这类学生的，停用、未分班、无启用学生的班级都不下发。
   const visibleStudents = activeOnly
     ? students.filter((student) => student.isActive && student.classId != null)
     : students;
@@ -191,7 +191,7 @@ function createStudentRecord(input: { name: string; studentNo: string; classId: 
 }
 
 export async function classRoutes(app: FastifyInstance): Promise<void> {
-  // 教师只读：只返回启用学生和有学生的班级，供发布考试、学情筛选选择。
+  // 教师只读：只返回启用且已分班的学生和有启用学生的班级，供教师班级页和发布考试选择；学情筛选项走 analytics/meta。
   app.get('/teacher/classes/overview', async (req) => {
     requireTeacher(req);
     return loadOverview(true);
@@ -270,7 +270,7 @@ export async function classRoutes(app: FastifyInstance): Promise<void> {
       "SELECT COUNT(*) AS c FROM users WHERE role = 'student' AND class_id = ?",
       classId,
     )?.c ?? 0;
-    if (count > 0) throw new HttpError(400, `班级还有 ${count} 名学生，请先移出或停用后再删除`);
+    if (count > 0) throw new HttpError(400, `班级还有 ${count} 名学生，请先把学生移到其他班级或删除学生后再删除`);
     run('DELETE FROM classes WHERE id = ?', classId);
     audit(user.id, 'class', classId, 'delete', current, null);
     return { ok: true };
@@ -385,6 +385,11 @@ function signPreview(expires: number, userId: number, fileHash: string, snapshot
   return `${expires}.${signature}`;
 }
 
+/**
+ * 名册导入的预检 / 确认共用入口。预检只返回摘要和令牌，不写库；
+ * 确认必须带 HMAC 令牌（绑定管理员、文件哈希与当前名册快照，15 分钟有效），
+ * 校验通过后才在事务中写入。任何行解析错误都整批不写入。
+ */
 async function processImport(req: import('fastify').FastifyRequest, confirm: boolean): Promise<RosterPreviewResult> {
   const user = requireAdmin(req);
   if (!req.isMultipart()) throw new HttpError(400, '请上传 .xlsx、.xls 或 .csv 文件');

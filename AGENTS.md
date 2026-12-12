@@ -27,7 +27,7 @@ pnpm typecheck    # 前端 + 后端 + shared 全量类型检查
 ```text
 server/                 后端（Fastify）
   index.ts              启动、静态托管、SPA 兜底、错误处理、路由注册
-  db.ts                 schema、ensureColumn 迁移、默认管理员、查询辅助、seed
+  db.ts                 schema、ensureColumn 迁移、默认管理员、查询辅助、旧演示数据清理
   auth.ts / password.ts 签名 Cookie 会话、scrypt 口令
   http.ts               角色守卫、考试归属校验、audit()
   exam-lifecycle.ts     发布名单快照、进度统计、收卷排队
@@ -62,7 +62,7 @@ runtime/                内置 Python（gitignored，可选）
 - 所有接口在 `/api` 下；`server/index.ts` 统一注册，静态资源与 SPA 兜底在其后。
 - 三种角色：`admin`、`teacher`、`student`。守卫在 `server/http.ts`：`requireAdmin` / `requireTeacher` / `requireStudent`，只放行对应角色。
 - 教师资源必须按归属校验：考试用 `loadOwnedExam(teacherId, examId)`；试卷资产用 `getPaperRow(teacherId, paperId)`；提交通过 `teacher_id` 校验。新接口不要只凭 id 取数据。
-- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生的只读单表（仅启用学生和有启用学生的班级）、选择应考班级，不能新增、改名、导入或删除班级 / 学生。
+- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生的只读单表（仅已分班且启用的学生和有启用学生的班级）、选择应考班级，不能新增、改名、导入或删除班级 / 学生。学情筛选项走 `GET /teacher/analytics/meta`，为历史成绩对比仍包含停用学生和空班级，不属于班级资产页的可见范围。
 - 学生会话是「姓名 + 学号」课堂信任模式；学生可见性由 `exam-lifecycle.ts` 的 `hasAudienceAccess` / `studentCanAccess` 决定。
 - 会话是 HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天）；`currentUser` 每请求回查 `users.is_active`，停用立即生效。
 
@@ -156,7 +156,7 @@ runtime/                内置 Python（gitignored，可选）
 | 管理员浏览器回归 | `node scripts/admin-ui-check.mjs` | `pnpm build` + 本机 Edge |
 | 班级发布 / 收卷 UI | `node scripts/exam-lifecycle-ui-check.mjs` | `pnpm build` + 本机 Edge |
 | UI 规范 / 无障碍 | `node scripts/ui-design-check.mjs` | Vite + 本机 Edge（拦截 API） |
-| 接口冒烟 | `pnpm smoke` | 服务运行中（默认 :8787） |
+| 接口冒烟 | `pnpm smoke` | 服务运行中（默认 :8787；Windows PowerShell 或 `pwsh`） |
 | 教师端全流程 UI | `node scripts/ui-check.mjs` | 服务运行 + 构建 + Edge |
 | 看板 / 响应式 | `node scripts/analytics-check.mjs` | 服务运行 + 构建 + Edge + 演示数据 |
 | 页面截图巡检 | `node scripts/visual-audit.mjs` | 服务运行 + 构建 + Edge |
@@ -166,7 +166,7 @@ runtime/                内置 Python（gitignored，可选）
 - `pnpm demo:data` / `pnpm demo:reset` 会直接写 `data/app.db`，只对演示库使用；`--force` 会覆盖提交。
 - `pwsh scripts/demo-setup.ps1` 会通过接口创建演示教师、导入模板并发布（该教师已有考试时跳过），同样依赖运行中的服务。
 - `ui-check.mjs`、`analytics-check.mjs`、`visual-audit.mjs`、`smoke.ps1`、`demo-setup.ps1` 都会向正在运行的服务写入演示教师 / 考试 / 提交；只对测试实例执行，不要指向真实部署。
-- 浏览器脚本使用 `playwright-core` + 本机 Microsoft Edge（`channel: 'msedge'`），不会下载浏览器；CI 或新机器需先安装 Edge。
+- 浏览器脚本使用 `playwright-core` + 本机 Microsoft Edge（`channel: 'msedge'`），不会下载浏览器；CI 或新机器需先安装 Edge。`smoke.ps1` 在 macOS / Linux 需要 `pwsh`。
 - 需要隔离时设置 `DATA_DIR` 指向临时目录；`e2e-real-paper.mjs`、`visual-check-real-paper.mjs`、`*-check.ts` 已内置临时库。
 
 ## 9. 常见坑

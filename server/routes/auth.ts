@@ -107,10 +107,10 @@ async function studentLogin(req: FastifyRequest, reply: FastifyReply) {
     parsed.data.name,
   );
   if (!row) {
-    throw new HttpError(401, '姓名或学号不正确。学生账号需由老师在「班级管理」中录入。');
+    throw new HttpError(401, '姓名或学号不正确。学生账号需由管理员在「班级与学生」中导入。');
   }
   if (!row.is_active) {
-    throw new HttpError(403, '该学生账号已停用，请联系老师。');
+    throw new HttpError(403, '该学生账号已停用，请联系管理员或老师。');
   }
 
   setSession(reply, row.id);

@@ -304,7 +304,7 @@ export function QuestionCreator({
               <Input.TextArea rows={4} className="font-mono" value={reference} onChange={(event) => setReference(event.target.value)} />
             </label>
             <div className="rounded-lg bg-ui-subtle px-3 py-2 text-[11.5px] leading-5 text-ui-secondary">
-              手动新增的代码题暂时没有测试点，会标记为「需人工评分」。需要自动评测时，可在录入的试卷中保留测试点。
+              手动新增的代码题暂时没有测试点，会标记为「需人工复核」。需要自动评测时，可在录入的试卷中保留测试点。
             </div>
           </div>
         ) : null}

@@ -68,7 +68,7 @@ function mapTeacher(row: TeacherRow): ManagedTeacher {
   };
 }
 
-/** 教师列表：带出考试数、答卷数，便于管理员判断能否直接删除。 */
+/** 教师列表：带出考试数、答卷数；删除时还会被名下试卷资产拦截。 */
 function loadTeachers(): ManagedTeacher[] {
   return all<TeacherRow>(
     `SELECT u.id, u.username, u.name, u.phone, u.teacher_password_state, u.is_active, u.created_at,

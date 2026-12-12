@@ -268,7 +268,7 @@ function parseAnswerKey(blocks: Block[]): AnswerEntry[] {
 /**
  * 填空答案的可接受写法：
  * - `a/b` 为两种写法（`B/S架构` 这种词内斜杠不拆，要求两侧都 ≥2 字）
- * - 「（言之有理即给分）」这类括号说明会被去掉，并把该空标记为人工评分
+ * - 「（言之有理即给分）」这类括号说明会被去掉，并把该空标记为需人工复核
  */
 function splitAlternatives(raw: string): { accepted: string[]; manual: boolean } {
   let text = String(raw ?? '').trim();

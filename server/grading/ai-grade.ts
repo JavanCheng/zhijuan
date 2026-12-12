@@ -1,4 +1,4 @@
-// 主观题 AI 初评：使用教师自己配置的模型，给简答、主观填空、无测试点代码题一个初始分。
+// 主观题 AI 初评：使用教师自己配置的模型，为简答、主观填空、无测试点代码题给出并直接写入最终分（教师可改）；未配置或失败时保留人工评分。
 // AI 输出始终视为不可信：先解析 JSON、按题号匹配、分数夹到合法区间；失败时保留人工评分。
 import { nowIso, run } from '../db.ts';
 import { callTeacherModel, resolveAiConfig, AiConfigError } from '../ai.ts';

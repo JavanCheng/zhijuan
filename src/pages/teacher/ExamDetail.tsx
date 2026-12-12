@@ -146,7 +146,7 @@ function examWindowText(exam: { startAt: string | null; endAt: string | null }):
 
 function answerCellText(question: QuestionTeacher): string {
   if (question.type === 'code') return `${question.testCases.length} 个测试点`;
-  if (question.type === 'short') return '人工评分';
+  if (question.type === 'short') return 'AI 初评 / 人工';
   const spec = question.answer;
   if (!spec) return '—';
   switch (spec.kind) {
@@ -672,7 +672,7 @@ export function TeacherExam() {
 
             {reviewQuestions > 0 || missingAnswers > 0 ? (
               <Space size={8} wrap className="mb-3">
-                {reviewQuestions ? <Pill tone="amber">{reviewQuestions} 题需人工评分</Pill> : null}
+                {reviewQuestions ? <Pill tone="amber">{reviewQuestions} 题需人工复核</Pill> : null}
                 {missingAnswers ? <Pill tone="amber">{missingAnswers} 题缺少自动评分答案</Pill> : null}
               </Space>
             ) : null}
@@ -732,7 +732,7 @@ export function TeacherExam() {
                             {section ? <Pill>{section.title}</Pill> : null}
                             <TypeTag type={q.type} />
                             <Pill>{q.score} 分</Pill>
-                            {q.needsManual ? <Pill tone="amber">需人工评分</Pill> : null}
+                            {q.needsManual ? <Pill tone="amber">需人工复核</Pill> : null}
                             {q.type === 'code' ? <Pill>{q.testCases.length} 个测试点</Pill> : null}
                           </Space>
                           <div className="prose-question paper-import-stem" dangerouslySetInnerHTML={{ __html: q.stemHtml }} />
@@ -807,7 +807,7 @@ export function TeacherExam() {
                 ))}
               </div>
             </div>
-          ) : <p className="m-0 text-[13px] text-ui-secondary">暂无班级，请先在班级管理中添加。</p>}
+          ) : <p className="m-0 text-[13px] text-ui-secondary">暂无可用班级，请联系管理员在「班级与学生」中配置。</p>}
           {publishError ? <Alert type="error" showIcon title={publishError} /> : null}
         </div>
       </Modal>

@@ -228,7 +228,7 @@ ensureColumn('users', 'teacher_password_state', "teacher_password_state TEXT CHE
 // AI 配置新增协议类型；旧配置默认按 OpenAI 兼容协议处理
 ensureColumn('teacher_ai_configs', 'protocol', "protocol TEXT NOT NULL DEFAULT 'openai'");
 // 自动分默认确认：升级后不再提供「确认全部自动分」按钮。
-// 只处理无需复核的题；主观题、AI 初评失败、代码题未满分等仍保留人工处理。
+// 只处理无需复核的题；尚未由 AI 初评定分的主观题、AI 初评失败、代码题未满分等仍保留人工处理。
 run(
   `UPDATE answers SET final_score = auto_score, graded_at = COALESCE(graded_at, ?)
    WHERE id IN (
@@ -290,7 +290,7 @@ export const nowIso = () => new Date().toISOString();
 
 /**
  * 仅用于识别并清理旧版本自动灌入的演示数据。
- * 新版本不再写入任何演示班级或学生：名册只来自教师导入。
+ * 新版本不再写入任何演示班级或学生：名册只由管理员导入或手动维护。
  */
 const DEMO_CLASS_NAMES = ['高一(1)班', '高一(2)班', '高一(3)班'];
 const DEMO_STUDENT_NAMES = [
@@ -486,7 +486,7 @@ function cleanupLegacyDemoSeed(): void {
     for (const student of students) run('DELETE FROM users WHERE id = ?', student.id);
     for (const item of classes) run('DELETE FROM classes WHERE id = ?', item.id);
   });
-  console.log('[db] 已清理旧版内置的演示班级与演示学生；请通过「班级管理 → 导入名单」维护真实名册');
+  console.log('[db] 已清理旧版内置的演示班级与演示学生；请由管理员通过「班级与学生 → 导入名单」维护真实名册');
 }
 
 export function seed(): void {

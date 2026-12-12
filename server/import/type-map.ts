@@ -69,7 +69,7 @@ export function cnToNumber(raw: string): number {
   return CN_DIGITS[text] ?? NaN;
 }
 
-/** 把 1..20 的序号转成中文数字，用于生成「综合题一」这类标题。 */
+/** 把 1..19 的序号转成中文数字；20 及以上保留阿拉伯数字。 */
 export function numberToCn(n: number): string {
   const table = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
   if (n <= 10) return table[n] ?? String(n);

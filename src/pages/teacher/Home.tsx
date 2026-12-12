@@ -47,6 +47,7 @@ function nextAction(exam: ExamCard) {
   return { label: exam.gradedCount ? '检查并发布成绩' : '查看交卷', to: `${detail}/grading` };
 }
 
+/** 考试管理：按待处理 / 进行中 / 未发布 / 已结束排序，列表拼接展示。 */
 export function TeacherHome() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();

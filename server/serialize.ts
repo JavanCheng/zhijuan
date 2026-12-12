@@ -111,6 +111,11 @@ export function toQuestionTeacher(q: QuestionRow, cases: TestCase[]): QuestionTe
   };
 }
 
+/**
+ * 学生端题目 DTO 的唯一安全裁剪口径：只保留题干、选项、空数、公开 / 零分样例，
+ * 绝不包含 answer_json、解析、隐藏测试点。
+ * 注意：当前 /student/exams/:id 仍是内联组装；修改本函数或取卷路由时必须同步两处。
+ */
 export function toQuestionStudent(q: QuestionRow, cases: TestCase[]): QuestionStudent {
   const answer = parseJson<AnswerSpec | null>(q.answer_json, null);
   const codeSpec = parseJson<CodeSpec | null>(q.code_spec_json, null);

@@ -57,6 +57,11 @@ interface ClassForm {
   name: string;
 }
 
+/**
+ * 班级与学生资产页。
+ * - admin：完整维护全校班级和学生（导入、增改、启停、删除）；
+ * - teacher：只读单表，只展示管理员配置的已分班且启用学生，以及有这类学生的班级。
+ */
 export function ClassManagement({ admin = false }: { admin?: boolean }) {
   const base = admin ? '/api/admin' : '/api/teacher';
   const { message, modal } = AntApp.useApp();
@@ -254,7 +259,7 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
 
   function removeClass(item: ManagedClass) {
     if (item.totalCount > 0) {
-      void message.warning(`暂时不能删除班级：${item.name} 还有 ${item.totalCount} 名学生，请先把学生移到其他班级或停用后再删除。`);
+      void message.warning(`暂时不能删除班级：${item.name} 还有 ${item.totalCount} 名学生，请先把学生移到其他班级或删除学生后再删除。`);
       return;
     }
     modal.confirm({

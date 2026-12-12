@@ -78,7 +78,7 @@ export function formatAnswerSpec(
       return spec.blanks
         .map((accepted, i) => {
           const score = spec.blankScores?.[i];
-          const notes = [score != null ? `${score} 分` : '', spec.manualBlanks?.[i] ? '需人工评分' : ''].filter(Boolean);
+          const notes = [score != null ? `${score} 分` : '', spec.manualBlanks?.[i] ? '需人工复核' : ''].filter(Boolean);
           return `第 ${i + 1} 空：${accepted.join(' / ')}${notes.length ? `（${notes.join('，')}）` : ''}`;
         })
         .join('\n');

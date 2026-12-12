@@ -84,7 +84,7 @@ async function gradeCodeQuestion(
       score: 0,
       detail: {
         items: [],
-        note: hasReference ? '没有测试点，按参考答案人工评分' : '没有测试点，需教师评分',
+        note: hasReference ? '没有测试点，按参考答案由 AI 初评 / 教师评分' : '没有测试点，需教师评分',
         needsManual: true,
       },
     };

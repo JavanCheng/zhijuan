@@ -491,7 +491,7 @@ export interface AiPaperGeneration {
   latencyMs: number;
 }
 
-/** 调用教师配置的模型生成试卷；首次输出不是合法 JSON 时自动要求模型修正一次。 */
+/** 调用教师配置的模型生成试卷；首次输出无法解析或结构校验不通过时，自动要求模型修正一次。 */
 export async function generateAiPaper(teacherId: number, text: string): Promise<AiPaperGeneration> {
   let model = 'unknown';
   try {

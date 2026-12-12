@@ -66,7 +66,7 @@ function actionDetails(action: AccountAction) {
     case 'reset':
       return { title: '重置密码', text: `将 ${action.teacher.name} 的密码重置为当前手机号。原密码将无法使用，登录账号不变。`, danger: false };
     case 'delete':
-      return { title: '删除账号', text: `确定删除 ${action.teacher.name}（${action.teacher.username}）的账号吗？只有名下没有考试的账号才能删除。若只是停止登录，建议改用停用。删除不可撤销。`, danger: true };
+      return { title: '删除账号', text: `确定删除 ${action.teacher.name}（${action.teacher.username}）的账号吗？只有名下没有考试和试卷资产的账号才能删除。若只是停止登录，建议改用停用。删除不可撤销。`, danger: true };
     case 'batch-enable':
       return { title: '批量启用', text: `将启用所选账号中当前已停用的 ${action.ids.length} 位教师。`, danger: false };
     case 'batch-disable':
