@@ -250,10 +250,59 @@
   font-variant-numeric: tabular-nums;
 }
 
+.exam-live-cycle {
+  margin-left: 6px;
+  color: var(--ui-content-tertiary);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+.exam-live-list-wrap {
+  position: relative;
+  min-width: 0;
+  margin-top: 11px;
+}
+
 .exam-live-list {
   display: grid;
   gap: 8px;
-  margin-top: 11px;
+  max-height: 140px;
+  padding-right: 14px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.exam-live-list::-webkit-scrollbar { display: none; }
+
+.exam-live-list:focus-visible {
+  outline: 2px solid var(--ui-action-primary);
+  outline-offset: 3px;
+  border-radius: var(--ui-radius-md);
+}
+
+.exam-live-scrollbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  padding: 1px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-subtle);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.exam-live-scrollbar i {
+  display: block;
+  width: 100%;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-content-tertiary);
+  transition: transform 120ms linear;
 }
 
 .exam-live-row {
@@ -294,11 +343,6 @@
   transition: width 350ms ease;
 }
 
-.exam-live-more {
-  margin-top: 2px;
-  color: var(--ui-content-tertiary);
-  font-size: 10.5px;
-}
 
 .exam-live-empty {
   margin-top: 12px;
@@ -439,5 +483,6 @@
 @media (prefers-reduced-motion: reduce) {
   .exam-live-dot.is-live { animation: none; }
   .exam-live-bar i,
+  .exam-live-scrollbar i,
   .grading-completion-bar i { transition: none; }
 }

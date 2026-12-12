@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ExamDetailTeacher, SubmissionRow } from '../../../shared/types';
 import { scoreText } from '../../format';
 import './exam-monitor.css';
@@ -24,6 +25,58 @@ export function ExamMonitor({
   const submitted = progress.submitted;
   const active = progress.inProgress;
   const receivedPct = expected ? Math.min(100, Math.round((submitted / expected) * 100)) : null;
+  const liveListRef = useRef<HTMLDivElement | null>(null);
+  const paused = useRef(false);
+  const scrollDrag = useRef<{ startY: number; startScrollTop: number } | null>(null);
+  const [scrollbar, setScrollbar] = useState({ visible: false, thumbTop: 0, thumbHeight: 0 });
+  const syncScrollbar = useCallback(() => {
+    const node = liveListRef.current;
+    if (!node || node.clientHeight <= 0) {
+      setScrollbar({ visible: false, thumbTop: 0, thumbHeight: 0 });
+      return;
+    }
+    const maxScroll = node.scrollHeight - node.clientHeight;
+    if (maxScroll <= 1) {
+      setScrollbar({ visible: false, thumbTop: 0, thumbHeight: 0 });
+      return;
+    }
+    const thumbHeight = Math.max(24, Math.round((node.clientHeight / node.scrollHeight) * node.clientHeight));
+    const thumbTop = Math.round((node.scrollTop / maxScroll) * Math.max(0, node.clientHeight - thumbHeight));
+    setScrollbar({ visible: true, thumbTop, thumbHeight });
+  }, []);
+
+  function startScrollDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const node = liveListRef.current;
+    if (!node) return;
+    const maxScroll = node.scrollHeight - node.clientHeight;
+    if (maxScroll <= 1) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const clickY = event.clientY - rect.top;
+    if (clickY < scrollbar.thumbTop || clickY > scrollbar.thumbTop + scrollbar.thumbHeight) {
+      const ratio = Math.min(1, Math.max(0, (clickY - scrollbar.thumbHeight / 2) / Math.max(1, rect.height - scrollbar.thumbHeight)));
+      node.scrollTop = ratio * maxScroll;
+    }
+    scrollDrag.current = { startY: event.clientY, startScrollTop: node.scrollTop };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function moveScrollDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!scrollDrag.current || !liveListRef.current) return;
+    const node = liveListRef.current;
+    const maxScroll = node.scrollHeight - node.clientHeight;
+    const trackHeight = event.currentTarget.clientHeight;
+    const ratio = (event.clientY - scrollDrag.current.startY) / Math.max(1, trackHeight - scrollbar.thumbHeight);
+    node.scrollTop = Math.min(maxScroll, Math.max(0, scrollDrag.current.startScrollTop + ratio * maxScroll));
+  }
+
+  function endScrollDrag() {
+    scrollDrag.current = null;
+  }
+  const sortedActiveRows = [...activeRows].sort((a, b) =>
+    completionRate(b) - completionRate(a)
+    || b.answered - a.answered
+    || a.studentName.localeCompare(b.studentName, 'zh-CN'));
   const ringRadius = 48;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringProgress = expected ? Math.min(1, submitted / expected) : 0;
@@ -34,6 +87,32 @@ export function ExamMonitor({
     : exam.status === 'closed'
       ? '考试已结束'
       : live ? '考试进行中' : '考试准备中';
+  useEffect(() => {
+    if (!live || activeRows.length <= 4) return;
+    const timer = window.setInterval(() => {
+      const node = liveListRef.current;
+      if (!node || paused.current) return;
+      const maxScroll = node.scrollHeight - node.clientHeight;
+      if (maxScroll <= 1) return;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (node.scrollTop >= maxScroll - 2) {
+        node.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+      } else {
+        node.scrollTo({ top: Math.min(maxScroll, node.scrollTop + node.clientHeight), behavior: reduced ? 'auto' : 'smooth' });
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [activeRows.length, live]);
+
+  useEffect(() => {
+    syncScrollbar();
+    const node = liveListRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver(syncScrollbar);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [activeRows.length, live, syncScrollbar]);
+
   return (
     <section className="exam-monitor" aria-label="考试进度">
       <header className="exam-monitor-head">
@@ -122,22 +201,44 @@ export function ExamMonitor({
         {live ? (
           <div className="exam-live-panel">
             <div className="exam-live-panel-head">
-              <span>正在作答</span>
+              <span>
+                正在作答
+                {sortedActiveRows.length > 4 ? <small className="exam-live-cycle">30 秒轮巡</small> : null}
+              </span>
               <b>{active} 人</b>
             </div>
-            {activeRows.length ? (
-              <div className="exam-live-list">
-                {activeRows.slice(0, 4).map((row) => (
-                  <div className="exam-live-row" key={row.id}>
-                    <span className="exam-live-name" title={row.studentName}>{row.studentName}</span>
-                    <span className="exam-live-count">{row.answered}/{row.questionCount}</span>
-                    <span className="exam-live-bar" aria-hidden>
-                      <i style={{ width: `${completionRate(row)}%` }} />
-                    </span>
+            {sortedActiveRows.length ? (
+              <div className="exam-live-list-wrap" onMouseEnter={() => { paused.current = true; }} onMouseLeave={() => { paused.current = false; }}>
+                <div
+                  className="exam-live-list"
+                  ref={liveListRef}
+                  tabIndex={0}
+                  role="list"
+                  aria-label="正在作答学生，按完成度从高到低排列"
+                  onScroll={syncScrollbar}
+                  onFocus={() => { paused.current = true; }}
+                  onBlur={() => { paused.current = false; }}
+                >
+                  {sortedActiveRows.map((row) => (
+                    <div className="exam-live-row" key={row.id} role="listitem">
+                      <span className="exam-live-name" title={row.studentName}>{row.studentName}</span>
+                      <span className="exam-live-count">{row.answered}/{row.questionCount}</span>
+                      <span className="exam-live-bar" aria-hidden>
+                        <i style={{ width: `${completionRate(row)}%` }} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {scrollbar.visible ? (
+                  <div
+                    className="exam-live-scrollbar"
+                    onPointerDown={startScrollDrag}
+                    onPointerMove={moveScrollDrag}
+                    onPointerUp={endScrollDrag}
+                    onPointerCancel={endScrollDrag}
+                  >
+                    <i style={{ height: scrollbar.thumbHeight, transform: `translateY(${scrollbar.thumbTop}px)` }} />
                   </div>
-                ))}
-                {activeRows.length > 4 ? (
-                  <div className="exam-live-more">还有 {activeRows.length - 4} 人，见下方「答题中」筛选</div>
                 ) : null}
               </div>
             ) : (
