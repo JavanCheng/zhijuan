@@ -169,6 +169,11 @@ export function StatCard({
   );
 }
 
+/** 卡片 / 面板内的表格：统一留白与圆角描边，避免表格贴住容器边框。 */
+export function TableSurface({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`ui-table-surface ${className}`}>{children}</div>;
+}
+
 /** 图表 / 内容面板，统一标题与说明排版 */
 export function Panel({
   title,

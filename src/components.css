@@ -128,3 +128,30 @@
 ) {
   transition-property: color, background-color, border-color, box-shadow, opacity !important;
 }
+
+/*
+ * 卡片 / 面板内的表格统一不贴边框：外层留 12–16px 内边距，
+ * 表格自身用一圈圆角描边与容器分层。新页面直接包 <TableSurface>。
+ */
+.ui-table-surface {
+  min-inline-size: 0;
+  padding: 12px 16px 16px;
+}
+
+.ui-table-surface > .ant-table-wrapper {
+  overflow: hidden;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-default);
+}
+
+/* 图表面板的 body 默认带 padding，交给 TableSurface 统一控制。 */
+.chart-card-body.ui-table-host {
+  padding: 0;
+}
+
+@media (max-width: 620px) {
+  .ui-table-surface {
+    padding: 8px 12px 12px;
+  }
+}

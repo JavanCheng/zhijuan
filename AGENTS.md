@@ -96,6 +96,7 @@ runtime/                内置 Python（gitignored，可选）
 - 数据库访问用 `db.ts` 的 `all/get/run/tx`；SQL 参数化，不拼字符串（IN 占位符用现成模式）。
 - 前端数据获取用 `src/api.ts` 的 `api/post/put/patch/del`，不引入新的状态库；UI 组件只用 antd v6 + `src/ui.tsx` 既有封装。
 - 颜色、圆角、间距走 `src/tokens.css` 的语义变量（`text-ui-primary`、`bg-ui-surface` 等），不要在业务页面写十六进制色值；新增样式优先放对应页面的 CSS 文件。
+- 卡片 / 面板内的表格必须用 `src/ui.tsx` 的 `TableSurface` 包住，保留 12–16px 内边距和圆角描边，不能把 `Table` 直接放进 `body padding: 0` 的卡片或 `bodyClassName="px-0 pb-0"` 的面板。抽屉正文已有内边距，可不加。
 - 图表和进度必须有圆角/圆头：柱状图和饼图用 `Chart.tsx` 的统一圆角默认值，折线保留 `cap/join: 'round'`，水平进度条用胶囊圆角，环形进度用 SVG `stroke-linecap="round"`；不要新增直角截断的进度弧或硬切分段。实时监控列表超量时用面板内滚动条，按关键指标降序，自动轮巡 30 秒并在悬停/聚焦时暂停。设计规则同步维护在 `docs/ui-design.md`。
 - 文案用中文；日期用 `src/format.ts`；金额 / 分数保留两位用 `round2`。
 - 注释用中文，解释「为什么」而不是复述代码；与实现不一致的注释视为缺陷，改动行为时同步更新。

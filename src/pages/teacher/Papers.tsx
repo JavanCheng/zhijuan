@@ -37,7 +37,7 @@ import type {
   PaperVersionMeta,
   PaperUsageItem,
 } from '../../../shared/types';
-import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard, ExamStatusTag } from '../../ui';
+import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard, ExamStatusTag, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
 
@@ -454,18 +454,20 @@ export function TeacherPapers() {
         </Card>
       ) : (
         <Card styles={{ body: { padding: 0 } }}>
-          <Table
-            rowKey="id"
-            size="middle"
-            columns={columns}
-            dataSource={filtered}
-            pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 份试卷资产` }}
-            scroll={{ x: 940 }}
-            onRow={(paper) => ({
-              onClick: () => void openDetail(paper.id),
-              style: { cursor: 'pointer' },
-            })}
-          />
+          <TableSurface>
+            <Table
+              rowKey="id"
+              size="middle"
+              columns={columns}
+              dataSource={filtered}
+              pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 份试卷资产` }}
+              scroll={{ x: 940 }}
+              onRow={(paper) => ({
+                onClick: () => void openDetail(paper.id),
+                style: { cursor: 'pointer' },
+              })}
+            />
+          </TableSurface>
         </Card>
       )}
 

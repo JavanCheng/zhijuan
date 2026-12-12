@@ -41,6 +41,7 @@ import {
   Panel,
   Pill,
   StatCard,
+  TableSurface,
   TypeTag,
 } from '../../ui';
 import { scoreText } from '../../format';
@@ -1109,15 +1110,17 @@ export function TeacherAnalytics() {
                       <Chart option={classDistributionOption} height={300} ariaLabel="班级分数段堆叠图" />
                     </Panel>
 
-                    <Panel title="班级明细" desc="点击「只看此班」可将整页统计切换到该班。" bodyClassName="px-0 pb-0">
-                      <Table
-                        rowKey="id"
-                        size="middle"
-                        columns={classColumns}
-                        dataSource={data.classes}
-                        pagination={false}
-                        scroll={{ x: 860 }}
-                      />
+                    <Panel title="班级明细" desc="点击「只看此班」可将整页统计切换到该班。" bodyClassName="ui-table-host">
+                      <TableSurface>
+                        <Table
+                          rowKey="id"
+                          size="middle"
+                          columns={classColumns}
+                          dataSource={data.classes}
+                          pagination={false}
+                          scroll={{ x: 860 }}
+                        />
+                      </TableSurface>
                     </Panel>
                   </div>
                 ),
@@ -1159,20 +1162,22 @@ export function TeacherAnalytics() {
                       title="学生成绩明细"
                       desc="点击任意一行查看学生画像；也可直接进入单份批改。"
                       extra={<Text type="secondary" style={{ fontSize: 11.5 }}>共 {selectedStudents.length} 人</Text>}
-                      bodyClassName="px-0 pb-0"
+                      bodyClassName="ui-table-host"
                     >
-                      <Table
-                        rowKey="id"
-                        size="middle"
-                        columns={studentColumns}
-                        dataSource={selectedStudents}
-                        pagination={{ pageSize: 10, showSizeChanger: false }}
-                        scroll={{ x: 900 }}
-                        onRow={(record) => ({
-                          onClick: () => setProfileId(record.id),
-                          style: { cursor: 'pointer' },
-                        })}
-                      />
+                      <TableSurface>
+                        <Table
+                          rowKey="id"
+                          size="middle"
+                          columns={studentColumns}
+                          dataSource={selectedStudents}
+                          pagination={{ pageSize: 10, showSizeChanger: false }}
+                          scroll={{ x: 900 }}
+                          onRow={(record) => ({
+                            onClick: () => setProfileId(record.id),
+                            style: { cursor: 'pointer' },
+                          })}
+                        />
+                      </TableSurface>
                     </Panel>
                   </div>
                 ),
@@ -1195,15 +1200,17 @@ export function TeacherAnalytics() {
                       </div>
                     </div>
 
-                    <Panel title="题目明细" desc="满分率与零分率用于识别「都会」与「都不会」的题目。" bodyClassName="px-0 pb-0">
-                      <Table
-                        rowKey="id"
-                        size="middle"
-                        columns={questionColumns}
-                        dataSource={data.questions}
-                        pagination={false}
-                        scroll={{ x: 820 }}
-                      />
+                    <Panel title="题目明细" desc="满分率与零分率用于识别「都会」与「都不会」的题目。" bodyClassName="ui-table-host">
+                      <TableSurface>
+                        <Table
+                          rowKey="id"
+                          size="middle"
+                          columns={questionColumns}
+                          dataSource={data.questions}
+                          pagination={false}
+                          scroll={{ x: 820 }}
+                        />
+                      </TableSurface>
                     </Panel>
                   </div>
                 ),

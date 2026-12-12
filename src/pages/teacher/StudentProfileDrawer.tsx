@@ -11,7 +11,7 @@ import {
 } from '@ant-design/icons';
 import { api } from '../../api';
 import type { StudentProfile } from '../../../shared/types';
-import { EmptyState, Panel, Pill, StatCard } from '../../ui';
+import { EmptyState, Panel, Pill, StatCard, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { CHART_COLORS, Chart, axisLabel, chartTooltip, splitLine } from '../../charts/Chart';
 
@@ -329,15 +329,17 @@ export function StudentProfileDrawer({
             </Panel>
           ) : null}
 
-          <Panel title="考试记录" desc="按提交时间倒序排列。" bodyClassName="px-0 pb-0">
-            <Table
-              rowKey="examId"
-              size="small"
-              columns={columns}
-              dataSource={profile.exams}
-              pagination={false}
-              scroll={{ x: 620 }}
-            />
+          <Panel title="考试记录" desc="按提交时间倒序排列。" bodyClassName="ui-table-host">
+            <TableSurface>
+              <Table
+                rowKey="examId"
+                size="small"
+                columns={columns}
+                dataSource={profile.exams}
+                pagination={false}
+                scroll={{ x: 620 }}
+              />
+            </TableSurface>
           </Panel>
         </div>
       )}

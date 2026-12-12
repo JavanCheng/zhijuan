@@ -41,7 +41,7 @@ import type {
 
   RosterOverview,
 } from '../../shared/types';
-import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard } from '../ui';
+import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard, TableSurface } from '../ui';
 import { formatDate } from '../format';
 import type { RosterPreviewResult } from '../../shared/roster-preview';
 
@@ -603,18 +603,16 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
                 ) : null}
               </div>
 
-              <div className="px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3">
-                <div className="overflow-hidden rounded-xl border border-ui-line">
-                  <Table
-                    rowKey="id"
-                    size="small"
-                    columns={teacherColumns}
-                    dataSource={teacherFilteredStudents}
-                    pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
-                    locale={{ emptyText: <Empty description="没有匹配的学生" /> }}
-                  />
-                </div>
-              </div>
+              <TableSurface>
+                <Table
+                  rowKey="id"
+                  size="small"
+                  columns={teacherColumns}
+                  dataSource={teacherFilteredStudents}
+                  pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
+                  locale={{ emptyText: <Empty description="没有匹配的学生" /> }}
+                />
+              </TableSurface>
             </>
           ) : (
             <div className="p-4">
@@ -774,19 +772,21 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
         </div>
 
         {hasStudents ? (
-          <Table
-            rowKey="id"
-            size="small"
-            columns={classColumns}
-            dataSource={filteredStudents}
-            pagination={{ pageSize: 12, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
-            scroll={{ x: 840 }}
-            locale={{ emptyText: <Empty description="当前筛选下没有学生" /> }}
-            onRow={(record) => ({
-              onClick: () => openEditStudent(record),
-              style: { cursor: 'pointer' },
-            })}
-          />
+          <TableSurface>
+            <Table
+              rowKey="id"
+              size="small"
+              columns={classColumns}
+              dataSource={filteredStudents}
+              pagination={{ pageSize: 12, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
+              scroll={{ x: 840 }}
+              locale={{ emptyText: <Empty description="当前筛选下没有学生" /> }}
+              onRow={(record) => ({
+                onClick: () => openEditStudent(record),
+                style: { cursor: 'pointer' },
+              })}
+            />
+          </TableSurface>
         ) : (
           <div className="p-4">
             <EmptyState

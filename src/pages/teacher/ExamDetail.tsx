@@ -28,7 +28,7 @@ import {
 import { api, del, patch, post, put } from '../../api';
 import type { ExamDetailTeacher, ImportResult, ParsedQuestion, QuestionTeacher } from '../../../shared/types';
 import type { AiConfigPublic } from '../../../shared/ai';
-import { EmptyState, ExamStatusTag, IconButton, Page, PageHeader, Pill, SectionMaterial, SectionTag, TypeTag } from '../../ui';
+import { EmptyState, ExamStatusTag, IconButton, Page, PageHeader, Pill, SectionMaterial, SectionTag, TableSurface, TypeTag } from '../../ui';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
 import { QuestionImportPanel } from './QuestionImportPanel';
 import { QuestionCreator } from './QuestionCreator';
@@ -625,15 +625,17 @@ export function TeacherExam() {
             }
             styles={{ body: { padding: 0 } }}
           >
-            <Table
-              rowKey="id"
-              size="middle"
-              rowSelection={rowSelection}
-              columns={columns}
-              dataSource={exam.questions}
-              pagination={false}
-              scroll={{ x: exam.sections.length ? 1070 : 980 }}
-            />
+            <TableSurface>
+              <Table
+                rowKey="id"
+                size="middle"
+                rowSelection={rowSelection}
+                columns={columns}
+                dataSource={exam.questions}
+                pagination={false}
+                scroll={{ x: exam.sections.length ? 1070 : 980 }}
+              />
+            </TableSurface>
           </Card>
         ) : null}
       </div>

@@ -21,7 +21,7 @@ import {
 import { api, post } from '../../api';
 import type { AiConfigPublic } from '../../../shared/ai';
 import type { ExamDetailTeacher, ExamRosterRow, QuestionTeacher } from '../../../shared/types';
-import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, SubmissionStatusTag } from '../../ui';
+import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, SubmissionStatusTag, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { ExamMonitor } from './ExamMonitor';
 
@@ -445,31 +445,33 @@ export function TeacherGrading() {
       </Card>
 
       <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          rowKey="studentId"
-          columns={columns}
-          dataSource={visible}
-          pagination={{
-            pageSize: 12,
-            showSizeChanger: false,
-            showTotal: (total) => `共 ${total} 名学生`,
-          }}
-          scroll={{ x: 1034 }}
-          locale={{
-            emptyText:
-              rows.length === 0
-                ? '这场考试还没有应考学生，发布时固定的应考名单会出现在这里'
-                : filter === 'not_started'
-                  ? '所有学生都已开始考试'
-                  : filter === 'active'
-                    ? '暂无学生正在作答'
-                    : '当前筛选条件下没有学生',
-          }}
-          onRow={(record) => ({
-            onClick: record.status === 'graded' && record.id != null ? () => openSubmission(record) : undefined,
-            style: { cursor: record.status === 'graded' && record.id != null ? 'pointer' : 'default' },
-          })}
-        />
+        <TableSurface>
+          <Table
+            rowKey="studentId"
+            columns={columns}
+            dataSource={visible}
+            pagination={{
+              pageSize: 12,
+              showSizeChanger: false,
+              showTotal: (total) => `共 ${total} 名学生`,
+            }}
+            scroll={{ x: 1034 }}
+            locale={{
+              emptyText:
+                rows.length === 0
+                  ? '这场考试还没有应考学生，发布时固定的应考名单会出现在这里'
+                  : filter === 'not_started'
+                    ? '所有学生都已开始考试'
+                    : filter === 'active'
+                      ? '暂无学生正在作答'
+                      : '当前筛选条件下没有学生',
+            }}
+            onRow={(record) => ({
+              onClick: record.status === 'graded' && record.id != null ? () => openSubmission(record) : undefined,
+              style: { cursor: record.status === 'graded' && record.id != null ? 'pointer' : 'default' },
+            })}
+          />
+        </TableSurface>
       </Card>
     </Page>
   );
