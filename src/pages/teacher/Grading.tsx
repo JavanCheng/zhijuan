@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   Input,
-  Progress,
   Segmented,
   Select,
   Spin,
@@ -16,18 +15,15 @@ import {
 import type { TableProps } from 'antd';
 import {
   ArrowLeftOutlined,
-  CheckCircleOutlined,
-  ClockCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
-  TeamOutlined,
-  TrophyOutlined,
 } from '@ant-design/icons';
 import { api, post } from '../../api';
 import type { AiConfigPublic } from '../../../shared/ai';
 import type { ExamDetailTeacher, QuestionTeacher, SubmissionRow } from '../../../shared/types';
-import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, StatCard, SubmissionStatusTag } from '../../ui';
+import { EmptyState, ExamStatusTag, Page, PageHeader, Pill, SubmissionStatusTag } from '../../ui';
 import { formatDate, scoreText } from '../../format';
+import { ExamMonitor } from './ExamMonitor';
 
 const { Text } = Typography;
 
@@ -59,7 +55,10 @@ export function TeacherGrading() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useSearchParams();
-  const filter = query.get('queue') === 'review' ? 'review' : query.get('queue') === 'failed' ? 'failed' : 'all';
+  const filter: 'all' | 'active' | 'review' | 'failed' =
+    query.get('queue') === 'active' ? 'active'
+      : query.get('queue') === 'review' ? 'review'
+        : query.get('queue') === 'failed' ? 'failed' : 'all';
   const classFilter = Number(query.get('classId')) || 'all';
   const keyword = query.get('q') ?? '';
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -143,25 +142,24 @@ export function TeacherGrading() {
 
   const stats = useMemo(() => {
     const list = rows ?? [];
+    const active = list.filter((row) => row.status === 'in_progress');
     const submitted = list.filter((row) => row.status !== 'in_progress' && row.status !== 'discarded');
-    const graded = list.filter((row) => row.status === 'graded');
-    const review = graded.filter((row) => row.needsReview > 0);
-    const avg = graded.length
-      ? Math.round((graded.reduce((sum, row) => sum + (row.finalScore ?? row.autoScore ?? 0), 0) / graded.length) * 10) / 10
+    const review = list.filter((row) => row.status === 'graded' && row.needsReview > 0);
+    const activeAverageAnswered = active.length
+      ? active.reduce((sum, row) => sum + row.answered, 0) / active.length
       : 0;
-    const pass = exam
-      ? graded.filter((row) => {
-          const score = row.finalScore ?? row.autoScore ?? 0;
-          return exam.totalScore > 0 && (score / exam.totalScore) * 100 >= 60;
-        }).length
+    const submittedAverageCompletion = submitted.length
+      ? Math.round(submitted.reduce((sum, row) => sum + (row.answered / Math.max(1, row.questionCount)) * 100, 0) / submitted.length)
       : 0;
-    const aiGraded = list.reduce((sum, row) => sum + row.aiGraded, 0);
-    return { submitted: submitted.length, graded: graded.length, review: review.length, aiGraded, avg, pass };
-  }, [rows, exam]);
+    return { active: active.length, review: review.length, activeAverageAnswered, submittedAverageCompletion };
+  }, [rows]);
+
+  const activeRows = useMemo(() => (rows ?? []).filter((row) => row.status === 'in_progress'), [rows]);
 
   const visible = useMemo(() => {
     const text = keyword.trim();
     return (rows ?? []).filter((row) => {
+      if (filter === 'active' && row.status !== 'in_progress') return false;
       if (filter === 'failed' && !row.gradingFailed) return false;
       if (filter === 'review' && (row.status !== 'graded' || row.needsReview === 0)) return false;
       if (classFilter !== 'all' && row.classId !== classFilter) return false;
@@ -187,6 +185,7 @@ export function TeacherGrading() {
     try {
       const result = await post<{ collected: number; discarded: number }>(`/api/teacher/exams/${examId}/close`, { action });
       void message.success(`考试已结束 · 收卷 ${result.collected} 份 · 未收卷 ${result.discarded} 份`);
+      if (filter === 'active') updateQuery({ queue: null });
       await load();
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '结束考试失败');
@@ -251,16 +250,21 @@ export function TeacherGrading() {
     },
     { title: '状态', dataIndex: 'status', width: 108, render: (_, row) => row.gradingFailed ? <Pill tone="red">评分异常</Pill> : <SubmissionStatusTag status={row.status} /> },
     {
-      title: '作答进度',
-      width: 120,
+      title: '完成度',
+      width: 154,
       render: (_, row) => {
         const rate = Math.round((row.answered / Math.max(1, row.questionCount)) * 100);
+        const done = row.status !== 'in_progress' && row.status !== 'discarded';
         return (
-          <div className="flex items-center gap-2">
-            <Progress percent={rate} showInfo={false} size="small" strokeColor="var(--ui-action-primary)" style={{ margin: 0, width: 56 }} />
-            <span className="tabular-nums text-[11.5px] text-ui-secondary">
-              {row.answered}/{row.questionCount}
+          <div
+            className={`grading-completion${done ? ' is-done' : ''}`}
+            title={`已完成 ${row.answered}/${row.questionCount} 题`}
+          >
+            <span className="grading-completion-bar" aria-hidden>
+              <i style={{ width: `${rate}%` }} />
             </span>
+            <span className="grading-completion-count">{row.answered}/{row.questionCount} 题</span>
+            <span className="grading-completion-pct">{rate}%</span>
           </div>
         );
       },
@@ -362,40 +366,12 @@ export function TeacherGrading() {
       />
 
 
-      <div className="teacher-kpi-grid mb-5">
-        <StatCard
-          label="已提交"
-          value={stats.submitted}
-          suffix="人"
-          icon={<TeamOutlined />}
-          tone="blue"
-          hint={exam.progress.expected == null ? `共 ${exam.questionCount} 题` : `应考 ${exam.progress.expected} 人 · 未开始 ${exam.progress.notStarted} 人 · 答题中 ${exam.progress.inProgress} 人`}
-        />
-        <StatCard
-          label="已定分"
-          value={exam.progress.finalized}
-          suffix="人"
-          icon={<CheckCircleOutlined />}
-          tone="green"
-          hint={`评分中 ${exam.progress.grading} 人 · 异常 ${exam.progress.failed} 人`}
-        />
-        <StatCard
-          label="待人工处理"
-          value={stats.review}
-          suffix="人"
-          icon={<ClockCircleOutlined />}
-          tone={stats.review ? 'amber' : 'gray'}
-          hint={stats.review ? 'AI 初评失败或需人工判断' : stats.aiGraded ? `AI 已初评 ${stats.aiGraded} 题，可直接修改` : '暂无待人工答卷'}
-        />
-        <StatCard
-          label="平均分"
-          value={stats.avg}
-          suffix={`/ ${scoreText(exam.totalScore)}`}
-          icon={<TrophyOutlined />}
-          tone="purple"
-          hint={`${stats.pass} 人达到及格线 60%`}
-        />
-      </div>
+      <ExamMonitor
+        exam={exam}
+        activeRows={activeRows}
+        activeAverageAnswered={stats.activeAverageAnswered}
+        submittedAverageCompletion={stats.submittedAverageCompletion}
+      />
 
       {loadFailed ? (
         <Alert className="mb-4" type="warning" showIcon title="刷新失败，仍显示上次数据"
@@ -420,7 +396,8 @@ export function TeacherGrading() {
             value={filter}
             onChange={(value) => updateQuery({ queue: value === 'all' ? null : String(value) })}
             options={[
-              { label: `全部（${rows.length}）`, value: 'all' },
+              { label: `已开始（${rows.length}）`, value: 'all' },
+              { label: `答题中（${stats.active}）`, value: 'active' },
               { label: `需校准（${stats.review}）`, value: 'review' },
               { label: `评分异常（${exam.progress.failed}）`, value: 'failed' },
             ]}
@@ -466,12 +443,14 @@ export function TeacherGrading() {
             showSizeChanger: false,
             showTotal: (total) => `共 ${total} 份答卷`,
           }}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 1034 }}
           locale={{
             emptyText:
               rows.length === 0
-                ? '还没有学生提交，发布考试后这里会自动出现答卷'
-                : '当前筛选条件下没有答卷',
+                ? '还没有学生进入考试，发布后学生开始作答时会出现在这里'
+                : filter === 'active'
+                  ? '暂无学生正在作答'
+                  : '当前筛选条件下没有答卷',
           }}
           onRow={(record) => ({
             onClick: record.status === 'graded' ? () => openSubmission(record) : undefined,
