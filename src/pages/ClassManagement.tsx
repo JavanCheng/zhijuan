@@ -448,28 +448,38 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
 
   const teacherColumns: NonNullable<TableProps<ManagedStudent>['columns']> = [
     {
-      title: '姓名',
-      dataIndex: 'name',
-      width: 150,
-      render: (value: string) => (
-        <span className="[overflow-wrap:anywhere] text-[13px] font-medium text-ui-primary">{value}</span>
-      ),
-    },
-    {
       title: '学号',
       dataIndex: 'studentNo',
-      width: 180,
+      width: '30%',
       render: (value: string) => (
         <span className="font-mono [overflow-wrap:anywhere] text-[12.5px] text-ui-secondary">{value || '—'}</span>
       ),
     },
     {
+      title: '姓名',
+      dataIndex: 'name',
+      width: '35%',
+      render: (value: string) => (
+        <div className="flex items-center gap-2.5">
+          <Avatar
+            size={28}
+            style={{
+              background: 'var(--ui-background-muted)',
+              color: 'var(--ui-action-primary)',
+              fontSize: 12,
+            }}
+          >
+            {value.slice(0, 1)}
+          </Avatar>
+          <span className="min-w-0 [overflow-wrap:anywhere] text-[13px] font-medium text-ui-primary">{value}</span>
+        </div>
+      ),
+    },
+    {
       title: '班级',
       dataIndex: 'className',
-      width: 180,
-      render: (value: string | null) => (
-        <span className="[overflow-wrap:anywhere] text-[13px] text-ui-secondary">{value ?? '—'}</span>
-      ),
+      width: '35%',
+      render: (value: string | null) => (value ? <Pill tone="teal">{value}</Pill> : <Pill tone="amber">未分班</Pill>),
     },
   ];
 
@@ -593,15 +603,18 @@ export function ClassManagement({ admin = false }: { admin?: boolean }) {
                 ) : null}
               </div>
 
-              <Table
-                rowKey="id"
-                size="small"
-                columns={teacherColumns}
-                dataSource={teacherFilteredStudents}
-                pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
-                scroll={{ x: 520 }}
-                locale={{ emptyText: <Empty description="没有匹配的学生" /> }}
-              />
+              <div className="px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3">
+                <div className="overflow-hidden rounded-xl border border-ui-line">
+                  <Table
+                    rowKey="id"
+                    size="small"
+                    columns={teacherColumns}
+                    dataSource={teacherFilteredStudents}
+                    pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 名学生` }}
+                    locale={{ emptyText: <Empty description="没有匹配的学生" /> }}
+                  />
+                </div>
+              </div>
             </>
           ) : (
             <div className="p-4">
