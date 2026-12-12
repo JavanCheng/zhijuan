@@ -6,6 +6,7 @@ import { api, del, post } from '../../api';
 import type { ExamSummary, ExamListItemTeacher } from '../../../shared/types';
 import { formatDate, scoreText } from '../../format';
 import { EmptyState, ExamStatusTag, Page, PageHeader, Pill } from '../../ui';
+import './home.css';
 
 type ExamCard = ExamListItemTeacher;
 
@@ -183,13 +184,13 @@ export function TeacherHome() {
         <Card><EmptyState title="没有匹配的考试" description="试试其他标题或考试状态。"
           action={<Button onClick={() => { const next = new URLSearchParams(params); next.delete('status'); next.delete('q'); setParams(next, { replace: true }); }}>清除筛选</Button>} /></Card>
       ) : (
-        <div className="grid gap-4">
+        <div className="exam-list-stack">
           {visible.map((exam) => {
             const action = nextAction(exam);
             const detail = `/teacher/exam/${exam.id}`;
             return (
               <Card key={exam.id} className="lift-card" styles={{ body: { padding: '20px 24px' } }}>
-                <div className="grid items-center gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_auto]">
+                <div className="exam-list-row">
                   <div className="min-w-0">
                     <h2 className="m-0 text-base font-semibold [overflow-wrap:anywhere]"><Link to={detail} state={{ returnTo }}>{exam.title}</Link></h2>
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -206,7 +207,7 @@ export function TeacherHome() {
                       {exam.reviewCount ? <span className="text-ui-warning-text">待复核 {exam.reviewCount} 份</span> : null}
                     </div> : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="exam-list-actions">
                     {action.to !== detail ? <Button onClick={() => navigate(detail, { state: { returnTo } })}>试卷预览</Button> : null}
                     {exam.status === 'published' && exam.submissionCount === 0 && exam.progress.inProgress === 0 ? (
                       <Button type="text" onClick={() => withdrawExam(exam)}>撤回</Button>

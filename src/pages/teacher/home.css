@@ -1,0 +1,51 @@
+/* 考试管理：多条考试拼成一组，只有首尾保留外圆角，中间用直角和单线分隔。 */
+.exam-list-stack {
+  display: grid;
+  gap: 0;
+}
+
+.exam-list-stack > .ant-card {
+  position: relative;
+  margin-block-start: -1px;
+  border-radius: 0;
+}
+
+.exam-list-stack > .ant-card:first-child {
+  margin-block-start: 0;
+  border-start-start-radius: var(--ui-radius-card);
+  border-start-end-radius: var(--ui-radius-card);
+}
+
+.exam-list-stack > .ant-card:last-child {
+  border-end-start-radius: var(--ui-radius-card);
+  border-end-end-radius: var(--ui-radius-card);
+}
+
+.exam-list-stack > .ant-card:hover,
+.exam-list-stack > .ant-card:focus-within {
+  z-index: 1;
+}
+
+.exam-list-row {
+  display: grid;
+  align-items: center;
+  gap: 16px 32px;
+}
+
+.exam-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (min-width: 1024px) {
+  /* 操作区固定宽度，题目信息的起点就不受按钮数量影响。 */
+  .exam-list-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 340px;
+  }
+
+  .exam-list-actions {
+    justify-content: flex-end;
+  }
+}
