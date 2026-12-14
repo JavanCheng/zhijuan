@@ -62,12 +62,12 @@ await shot(teacher, 't03-create-modal');
 await teacher.locator('.ant-modal-close').first().click();
 await teacher.waitForTimeout(300);
 
-await teacher.click('button:has-text("试卷详情")');
+await teacher.locator('.exam-list-stack h2 a').first().click();
 await teacher.waitForSelector('text=题目列表');
 await shot(teacher, 't04-exam-detail', true);
+const examUrl = teacher.url().replace(/\/$/, '');
 
-const expandImport = teacher.getByRole('button', { name: '添加或替换题目' });
-if (await expandImport.count()) await expandImport.click();
+await teacher.goto(`${BASE}/teacher/papers/new`, { waitUntil: 'networkidle' });
 await teacher.getByRole('button', { name: /标准试卷/ }).click();
 await teacher.getByRole('button', { name: /用示例模板试试/ }).click();
 await teacher.waitForSelector('text=解析预览', { timeout: 20000 });
@@ -75,8 +75,6 @@ await teacher.waitForTimeout(600);
 await shot(teacher, 't05-import-modal');
 await teacher.locator('.ant-modal-close').first().click();
 await teacher.waitForTimeout(300);
-
-const examUrl = teacher.url().replace(/\/$/, '');
 await teacher.goto(`${examUrl}/grading`, { waitUntil: 'networkidle' });
 await teacher.waitForSelector('text=已提交');
 await shot(teacher, 't06-grading', true);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import type { ExamDetailTeacher, ExamProgress, PaperDetail } from '../shared/types.ts';
 
 // pnpm exec tsx scripts/exam-lifecycle-check.ts
@@ -16,10 +17,12 @@ const { authRoutes } = await import('../server/routes/auth.ts');
 const { teacherRoutes } = await import('../server/routes/teacher.ts');
 const { studentRoutes } = await import('../server/routes/student.ts');
 const { paperRoutes } = await import('../server/routes/papers.ts');
+const { paperImportRoutes } = await import('../server/routes/paper-import.ts');
 const app = Fastify();
 
 try {
   await app.register(cookie, { secret: cookieSecret() });
+  await app.register(multipart);
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message });
     return reply.send(err);
@@ -28,6 +31,7 @@ try {
   await app.register(teacherRoutes, { prefix: '/api' });
   await app.register(studentRoutes, { prefix: '/api' });
   await app.register(paperRoutes, { prefix: '/api' });
+  await app.register(paperImportRoutes, { prefix: '/api' });
   const stamp = nowIso();
   const add = (sql: string, ...args: (string | number)[]) => run(sql, ...args).lastInsertRowid;
   const classA = add('INSERT INTO classes (name, created_at) VALUES (?, ?)', '回归甲班', stamp);
@@ -229,7 +233,27 @@ try {
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_versions WHERE paper_id = ?').get(firstPaper.id).c, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_usages WHERE paper_id = ?').get(firstPaper.id).c, 0);
 
-  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长、试卷编辑、删除考试与试卷。');
+  // 试卷库新增：示例 Word 解析只返回预览，保存后才生成试卷与版本。
+  const samplePreview = (await call('POST', '/teacher/papers/import', teacherSid, 200, { sample: true })).json<{
+    counts: { total: number };
+    questions: unknown[];
+    sections: unknown[];
+  }>();
+  assert.equal(samplePreview.counts.total, 6);
+  const createdPaper = (await call('POST', '/teacher/papers', teacherSid, 200, {
+    title: '试卷库新增回归',
+    subject: '信息科技',
+    grade: '高一',
+    tags: ['回归'],
+    questions: samplePreview.questions,
+    sections: samplePreview.sections,
+  })).json<{ paperId: number; version: number; paper: PaperDetail }>();
+  assert.equal(createdPaper.version, 1);
+  assert.equal(createdPaper.paper.questions.length, 6);
+  assert.ok((await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number }> }>().papers.some((paper) => paper.id === createdPaper.paperId));
+
+  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长、试卷新增、编辑、删除考试与试卷。');
+
 } finally {
   await app.close();
   db.close();

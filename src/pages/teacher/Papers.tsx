@@ -13,6 +13,7 @@ import {
   Select,
   Skeleton,
   Table,
+  Tooltip,
   Typography,
 } from 'antd';
 import type { MenuProps, TableProps } from 'antd';
@@ -23,6 +24,7 @@ import {
   EditOutlined,
   EyeOutlined,
   FileTextOutlined,
+  MoreOutlined,
   PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
@@ -32,7 +34,7 @@ import type {
   PaperListItem,
   PaperUsageLink,
 } from '../../../shared/types';
-import { EmptyState, Page, PageHeader, Pill, TableSurface } from '../../ui';
+import { EmptyState, IconButton, Page, PageHeader, Pill, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
 
@@ -215,7 +217,7 @@ export function TeacherPapers() {
     {
       title: '试卷',
       dataIndex: 'title',
-      width: 300,
+      width: 240,
       render: (_, paper) => (
         <div className="min-w-0">
           <div className="text-[14px] font-semibold text-ui-primary [overflow-wrap:anywhere]">{paper.title}</div>
@@ -237,40 +239,33 @@ export function TeacherPapers() {
     },
     {
       title: '使用考试',
+      width: 190,
       render: (_, paper) => {
         if (!paper.usageCount) return <Text type="secondary">未使用</Text>;
-        const latest = paper.usages[0];
-        return (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            {latest ? (
-              <Button
-                type="link"
-                size="small"
-                className="!h-auto !max-w-full !justify-start !whitespace-normal !px-0 text-left [overflow-wrap:anywhere]"
-                onClick={() => openUsage(latest)}
-              >
-                {latest.examTitle}
+        if (paper.usageCount === 1) {
+          return (
+            <Tooltip title={paper.usages[0]?.examTitle}>
+              <Button type="link" size="small" className="!px-0" onClick={() => paper.usages[0] && openUsage(paper.usages[0])}>
+                1 场考试
               </Button>
-            ) : null}
-            {paper.usageCount > 1 ? (
-              <Dropdown
-                trigger={['click']}
-                menu={{
-                  items: paper.usages.map((item) => ({ key: String(item.examId), label: item.examTitle })),
-                  onClick: ({ key }) => {
-                    const target = paper.usages.find((item) => String(item.examId) === key);
-                    if (target) openUsage(target);
-                  },
-                }}
-              >
-                <Button type="link" size="small" className="!px-0" icon={<DownOutlined />} iconPosition="end">
-                  {paper.usageCount} 场考试
-                </Button>
-              </Dropdown>
-            ) : (
-              <Text type="secondary" style={{ fontSize: 11 }}>1 场考试</Text>
-            )}
-          </div>
+            </Tooltip>
+          );
+        }
+        return (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: paper.usages.map((item) => ({ key: String(item.examId), label: item.examTitle })),
+              onClick: ({ key }) => {
+                const target = paper.usages.find((item) => String(item.examId) === key);
+                if (target) openUsage(target);
+              },
+            }}
+          >
+            <Button type="link" size="small" className="!px-0" icon={<DownOutlined />} iconPosition="end">
+              {paper.usageCount} 场考试
+            </Button>
+          </Dropdown>
         );
       },
     },
@@ -281,7 +276,7 @@ export function TeacherPapers() {
     },
     {
       title: '操作',
-      width: 80,
+      width: 64,
       align: 'right',
       render: (_, paper) => {
         const items: MenuProps['items'] = [
@@ -301,9 +296,7 @@ export function TeacherPapers() {
               onClick: ({ key }) => handlePaperAction(key, paper),
             }}
           >
-            <Button type="link" size="small" icon={<DownOutlined />} iconPosition="end" className="!px-0">
-              操作
-            </Button>
+            <IconButton size="small" icon={<MoreOutlined />} label={`${paper.title} 更多操作`} />
           </Dropdown>
         );
       },
@@ -314,7 +307,8 @@ export function TeacherPapers() {
     <Page className="teacher-layout-papers max-w-[1260px]">
       <PageHeader
         title="试卷库"
-        subtitle="考试发布后会自动进入试卷库；可预览、编辑内容，或直接用历史试卷新建考试。"
+        subtitle="新增试卷支持 Word、AI 与手动录入；考试从试卷库选择试卷创建。"
+        extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/teacher/papers/new')}>新增试卷</Button>}
       />
 
       {data ? (
@@ -359,7 +353,7 @@ export function TeacherPapers() {
             description={
               data.papers.length
                 ? '试试其他使用情况或关键词。'
-                : '考试发布后，系统会自动把试卷收进这里。'
+                : '从 Word、AI 或手动方式新增第一份试卷。'
             }
             action={data.papers.length ? (
               keyword || usage !== 'all'
@@ -371,7 +365,7 @@ export function TeacherPapers() {
                 )
                 : undefined
             ) : (
-              <Button type="primary" onClick={() => navigate('/teacher')}>去考试管理</Button>
+              <Button type="primary" onClick={() => navigate('/teacher/papers/new')}>新增试卷</Button>
             )}
           />
         </Card>

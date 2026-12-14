@@ -1,17 +1,15 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { ROOT, all, get, nowIso, run, tx } from '../db.ts';
+import { all, get, nowIso, run, tx } from '../db.ts';
 import { HttpError, audit, loadOwnedExam, requireTeacher, type ExamRow } from '../http.ts';
 import { examSummary, loadQuestions, loadSections, loadTestCases, parseJson, toQuestionTeacher } from '../serialize.ts';
 import { sanitize, stripTags } from '../import/html.ts';
-import { parseExamDocx, type ImportFile } from '../import/docx.ts';
 import { enqueueGrading } from '../grading/worker.ts';
 import { examLifecycle, examLifecycles, queueSubmission, snapshotAudience } from '../exam-lifecycle.ts';
 import { reviewRequired } from '../grading/review.ts';
 import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
+import { parseWordPaperRequest } from '../paper-import.ts';
 import { questionSchema, questionsPayloadSchema } from '../question-content.ts';
 import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, ExamRosterRow, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
@@ -205,44 +203,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
   app.post('/teacher/exams/:id/import', async (req) => {
     const user = requireTeacher(req);
     loadOwnedExam(user.id, Number((req.params as { id: string }).id));
-
-    const files: ImportFile[] = [];
-
-    if (req.isMultipart()) {
-      for await (const part of req.files()) {
-        const name = part.filename ?? '';
-        if (name && !/\.docx$/i.test(name)) throw new HttpError(400, `只支持 .docx 格式：${name}`);
-        const buffer = await part.toBuffer();
-        if (!buffer.length) throw new HttpError(400, `文件为空：${name || '未命名'}`);
-        if (buffer.length > 20 * 1024 * 1024) throw new HttpError(413, `文件超过 20MB：${name}`);
-        files.push({ buffer, filename: name, role: part.fieldname === 'paper' || part.fieldname === 'answer' ? part.fieldname : undefined });
-      }
-      if (!files.length) throw new HttpError(400, '没有收到文件');
-      if (files.some((file) => file.role) && (files.filter((file) => file.role === 'paper').length !== 1 || files.some((file) => !file.role))) {
-        throw new HttpError(400, '请上传一份试卷和至多一份参考答案');
-      }
-      if (files.length > 2) throw new HttpError(400, '一次最多上传「试卷 + 参考答案」两份文件');
-    } else {
-      const body = req.body as { sample?: boolean } | undefined;
-      if (body?.sample) {
-        const sample = path.join(ROOT, 'templates', '题目模板.docx');
-        if (!fs.existsSync(sample)) throw new HttpError(404, '示例模板不存在，请先运行 pnpm template');
-        files.push({ buffer: fs.readFileSync(sample), filename: '题目模板.docx' });
-      }
-    }
-
-    if (!files.length) throw new HttpError(400, '文件为空');
-
-    const result = await parseExamDocx(files);
-    let imageCount = externalizeQuestionImages(result.questions);
-    for (const section of result.sections) {
-      if (!section.html) continue;
-      const externalized = externalizeHtmlImages(section.html);
-      section.html = externalized.html;
-      imageCount += externalized.count;
-    }
-    if (imageCount) result.notes.unshift(`已提取并保留 ${imageCount} 张题目图片`);
-    return { ...result, filename: files.map((f) => f.filename).join(' + ') };
+    return parseWordPaperRequest(req);
   });
 
   // 单题配图：手动新增/编辑题目时上传，也用于粘贴截图。
@@ -506,8 +467,8 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       if (!stats.questionCount) throw new HttpError(400, '试卷还没有题目，请先录入 Word');
       const audience = snapshotAudience(exam.id, body.data.audience);
       run("UPDATE exams SET status = 'published' WHERE id = ?", exam.id);
-      // 未发布前的解析、修改都不沉淀；正式发布时才把这场试卷同步到试卷库。
-      capturePaperFromExam(user.id, exam.id, { note: '从考试发布' });
+      // 新考试从试卷库创建，发布只固定当前内容；仅为没有试卷来源的历史考试兜底沉淀。
+      if (!paperLinkForExam(exam.id)) capturePaperFromExam(user.id, exam.id, { note: '从考试发布' });
       audit(user.id, 'exam', exam.id, 'publish', null, { audience });
       return { ok: true, totalScore: stats.totalScore, audience };
     });

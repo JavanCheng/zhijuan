@@ -55,7 +55,7 @@ await teacher.waitForSelector('text=考试管理');
 await shot(teacher, '02-teacher-home', true);
 console.log('  教师端首页 OK');
 
-await teacher.click('button:has-text("试卷详情")');
+await teacher.locator('.exam-list-stack h2 a').first().click();
 await teacher.waitForSelector('text=题目列表');
 await shot(teacher, '03-teacher-exam', true);
 console.log('  试卷详情 OK');

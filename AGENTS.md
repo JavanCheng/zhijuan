@@ -36,6 +36,7 @@ server/                 后端（Fastify）
   exam-lifecycle.ts     发布名单快照、批量进度统计、收卷排队、服务端时长校验
   serialize.ts          DB 行 → 教师/学生 DTO（`toQuestionTeacher` / `toQuestionStudent`）
   papers.ts             试卷资产：内容快照、版本、使用记录、从资产建考试
+  paper-import.ts       Word / AI 试卷解析预览（不写库）
   question-content.ts   题型与整卷校验 schema（考试 / 试卷编辑共用）
   resources.ts          内置教学资源登记、文件读取
   media.ts              data URI 图片外置、内容哈希落盘
@@ -45,7 +46,7 @@ server/                 后端（Fastify）
   grading/worker.ts     400ms 轮询评分队列、自动定分、AI 初评调度
   grading/ai-grade.ts   主观题 AI 初评：提示词、JSON 校验、失败回退
   grading/review.ts     待人工复核 / 未定分的统一 SQL 口径
-  routes/               auth admin teacher classes analytics papers resources media ai ai-import student
+  routes/               auth admin teacher classes analytics papers paper-import resources media ai ai-import student
 shared/                 前后端共享：types.ts、grading.ts、exam-time.ts、ai.ts、roster-preview.ts
 src/                    React 前端
   App.tsx               路由与三端工作台壳（页面级懒加载）
@@ -83,16 +84,16 @@ runtime/                内置 Python（gitignored，可选）
 2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。班级与学生资产只允许管理员写（`/admin/classes*`、`/admin/students*`），教师端只保留 `GET /teacher/classes/overview` 只读入口。
 3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。撤回发布时必须清空这两张表，避免残留名单。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
-5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。试卷不再有维护 / 归档状态；删除试卷只清理试卷、版本与使用关系，不得改动历史考试或成绩。在试卷库编辑内容只追加 `paper_versions`，已发布考试继续固定到原版本，不得回写考试题目。
+5. **试卷库是题目内容唯一入口**：新增、Word / AI 解析、手动录入、逐题编辑都在试卷库完成；新考试必须从试卷库选择试卷并复制当前版本。`capturePaperFromExam` 只为未关联试卷的历史考试在发布时兜底，已关联试卷的发布不得改写试卷版本；编辑试卷只追加 `paper_versions`，不得回写已创建考试。试卷不再有维护 / 归档状态；删除试卷只清理试卷、版本与使用关系，不得改动历史考试或成绩。
 6. **审计留痕**：人工改分、考试信息修改 / 发布 / 撤回 / 结束 / 删除 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。自动确认与 AI 初评的 provenance 写入 `answers.auto_detail_json`（`aiGraded` / `aiScore` / `aiComment`）；新增敏感写操作时补 `audit()`。
 7. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
 8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，一次性数据修复走 `DATA_MIGRATION_VERSION` + `PRAGMA user_version`，不要在每次启动时无条件扫描历史表。旧演示数据清理只在 `db.ts` 的严格条件下执行。
 9. **图片外置**：HTML 中的 `data:image/...` 在录入预览、整卷保存、单题编辑时都要经 `externalizeHtmlImages` / `externalizeQuestionImages` 落到 `data/media/`，数据库只存 `/api/media/<hash>.<ext>`。
-10. **录入先预览**：Word 解析阶段不写库；确认录入才替换题目，且要求未发布、无提交。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
+10. **录入先预览**：Word / AI 解析阶段不写库；确认后只进入试卷库本地编辑状态，保存试卷时才写入版本。名册导入必须「预检 → 确认」，确认要校验 `x-roster-preview` 令牌；任何行错误整批不写入。
 11. **密钥只进不出**：AI Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口与日志只允许出现末四位提示。不要打印、回显或把密文写进审计快照。
 12. **评分口径单一**：客观题判分只在 `shared/grading.ts`，代码评测、自动确认与主观题 AI 初评只在 `server/grading/worker.ts` / `server/grading/ai-grade.ts`；「待复核」只在 `server/grading/review.ts` 的 `reviewRequired` 定义，批改台 / 进度 / 发布门槛共用。不要在前端重新计算待复核；代码题部分分仍按现有规则待复核，AI 初评成功的题因已有最终分不再进入待复核。
 13. **学生代码不可信**：执行器已使用环境变量白名单，但仍与服务同用户，无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
-14. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后才允许走 `PUT /questions`；主观题 AI 初评同样要解析 JSON、按题号匹配、把分数夹到合法区间，失败时保留人工评分，不能把 AI 失败当成 0 分。AI 理由只写入教师端 `autoDetail.aiComment`，不要当作 `answers.comment` 直接展示给学生。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
+14. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后只进入试卷库编辑状态，保存试卷时才写版本；主观题 AI 初评同样要解析 JSON、按题号匹配、把分数夹到合法区间，失败时保留人工评分，不能把 AI 失败当成 0 分。AI 理由只写入教师端 `autoDetail.aiComment`，不要当作 `answers.comment` 直接展示给学生。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
 15. **术语统一**：教师端题目 / 试卷相关文案统一用「录入」（如「录入题目」「AI 智能录入」「确认录入」），不要用「导入」；班级学生名册仍称「导入名单」。
 
 ## 6. 编码约定
@@ -160,7 +161,7 @@ runtime/                内置 Python（gitignored，可选）
 | AI 试卷录入 | `pnpm ai:import-check` | 无（临时库 + 本地 mock，:8797 / :8803） |
 | AI 主观题初评 | `pnpm ai:grading-check` | 无（临时库 + 本地 mock） |
 | 管理员接口 | `pnpm exec tsx scripts/admin-api-check.ts` | 无（临时库） |
-| 考试生命周期 / 试卷编辑与删除 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
+| 考试生命周期 / 试卷新增、编辑与删除 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
 | 名册预检 | `pnpm exec tsx scripts/roster-preview-check.ts` | 无（临时库） |
 | 真实卷端到端 | `node scripts/e2e-real-paper.mjs` | 无（临时 DATA_DIR + :8799） |
 | 真实卷视觉 | `node scripts/visual-check-real-paper.mjs` | `pnpm build` + 本机 Edge（临时 DATA_DIR + :8799） |
@@ -187,8 +188,9 @@ runtime/                内置 Python（gitignored，可选）
 - **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
 - **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
 - **上传上限**：请求体 55MB、multipart 单文件 50MB / 2 个文件；AI 试卷 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB。改上限时同步路由与文档。
-- **考试状态机**：`draft ↔ published → closed`；只有 draft 可改题 / 删题 / 重新录入 / 改考试信息；`published` 且没有任何 submission 时可撤回为 draft，撤回清空 `exam_audiences` / `exam_participants`；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
+- **考试状态机**：`draft ↔ published → closed`；draft 可改考试信息，题目内容统一在试卷库维护；`published` 且没有任何 submission 时可撤回为 draft，撤回清空 `exam_audiences` / `exam_participants`；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
 - **删除考试**：任意状态都可删，级联清理题目、测试点、应考名单、答卷、答案与 `grading_tasks`；`paper_usages` 随考试删除，但 `papers` / `paper_versions` 保留。
+- **试卷录入**：产品入口是试卷库的「新增试卷」；Word / AI 解析只进入预览，确认后保存到试卷库。考试端的旧解析、题目编辑接口仅用于兼容脚本，不要再接回考试页。
 - **未交草稿**：结束考试时必须选 `collect` 或 `discard`；`discarded` 保留草稿但不计成绩，不要把它算进「未开始」。
 - **自动定分**：worker 在客观题评分后自动写入 `final_score`；代码题未满分仍按 `reviewRequired` 待复核。不要再加回「确认全部自动分」按钮；`confirm-auto` 仅保留为补确认接口。
 - **主观题 AI 初评**：AI 初评分直接计入最终分并在批改台标注「AI 初评」；教师改分优先。未配置模型或调用失败时自动回退人工评分，不要把失败当成 0 分。

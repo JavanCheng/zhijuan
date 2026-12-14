@@ -36,7 +36,8 @@ const MODES: Array<{ value: ImportMode; title: string; description: string; icon
 ];
 
 export function QuestionImportPanel({
-  examId,
+  importPath,
+  aiImportPath,
   hasQuestions,
   aiConfig,
   aiConfigLoaded,
@@ -45,7 +46,8 @@ export function QuestionImportPanel({
   onManual,
   onAiSettings,
 }: {
-  examId: number;
+  importPath: string;
+  aiImportPath: string;
   hasQuestions: boolean;
   aiConfig: AiConfigPublic | null;
   aiConfigLoaded: boolean;
@@ -96,7 +98,7 @@ export function QuestionImportPanel({
     if (includeAnswer && files.answer) form.append('answer', files.answer);
     setImporting(true);
     try {
-      onPreview(await api<ImportResult>(`/api/teacher/exams/${examId}/import`, { method: 'POST', body: form }));
+      onPreview(await api<ImportResult>(importPath, { method: 'POST', body: form }));
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '解析失败');
     } finally {
@@ -108,7 +110,7 @@ export function QuestionImportPanel({
     if (importing) return;
     setImporting(true);
     try {
-      onPreview(await post<ImportResult>(`/api/teacher/exams/${examId}/import`, { sample: true }));
+      onPreview(await post<ImportResult>(importPath, { sample: true }));
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '示例解析失败');
     } finally {
@@ -155,7 +157,7 @@ export function QuestionImportPanel({
     try {
       const form = new FormData();
       form.append('file', aiFile);
-      onPreview(await api<ImportResult>(`/api/teacher/exams/${examId}/ai-import`, { method: 'POST', body: form }));
+      onPreview(await api<ImportResult>(aiImportPath, { method: 'POST', body: form }));
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
     } finally {

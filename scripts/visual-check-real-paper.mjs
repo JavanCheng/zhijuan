@@ -82,8 +82,6 @@ try {
   await api('POST', '/auth/teacher/login', { username: teacher.phone, password: teacher.password });
   const teacherCookie = cookie;
   const exam = await api('POST', '/teacher/exams', { title: '川沙中学信息技术综合练习卷(1)', durationMin: 60 });
-  // 单独一场空考试，用来演示「两份 docx 录入预览」（有提交记录后上传会锁定）
-  const previewExam = await api('POST', '/teacher/exams', { title: '录入预览（真实试卷 + 参考答案）', durationMin: 60 });
 
   const form = new FormData();
   form.append('file', new Blob([fs.readFileSync(PAPER)]), path.basename(PAPER));
@@ -150,9 +148,9 @@ try {
   await shot(tPage, '01-teacher-exam.png');
   console.log('  · 教师试卷页完成');
 
-  // 打开解析预览：在空考试里用真实浏览器上传两份 docx
-  await tPage.goto(`${BASE}/teacher/exam/${previewExam.id}`, { waitUntil: 'load' });
-  console.log('  · 打开空考试页');
+  // 打开解析预览：在试卷库新增页用真实浏览器上传两份 docx
+  await tPage.goto(`${BASE}/teacher/papers/new`, { waitUntil: 'load' });
+  console.log('  · 打开新增试卷页');
   await tPage.getByRole('button', { name: /题目、答案分开/ }).click();
   const input = tPage.locator('input[type=file]');
   await input.nth(0).setInputFiles(PAPER);
@@ -160,7 +158,7 @@ try {
   await tPage.waitForTimeout(600);
   console.log('  · 已选择两份文件');
   const [importResp] = await Promise.all([
-    tPage.waitForResponse((r) => r.url().includes('/import') && r.request().method() === 'POST', { timeout: 60000 }),
+    tPage.waitForResponse((r) => r.url().includes('/api/teacher/papers/import') && r.request().method() === 'POST', { timeout: 60000 }),
     tPage.getByRole('button', { name: /解析并预览/ }).click(),
   ]);
   const importBody = await importResp.json().catch(() => ({}));

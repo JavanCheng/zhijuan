@@ -1,0 +1,85 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { ROOT } from './db.ts';
+import { HttpError } from './http.ts';
+import { parseExamDocx, type ImportFile } from './import/docx.ts';
+import { extractAiPaperText, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
+import { externalizeHtmlImages, externalizeQuestionImages } from './media.ts';
+import type { ImportResult } from '../shared/types.ts';
+
+const aiBodySchema = z.object({ text: z.string().min(1) });
+
+/** 解析 Word 试卷文件（或模板示例），只返回预览，不落库。 */
+export async function parseWordPaperRequest(req: FastifyRequest): Promise<ImportResult & { filename: string }> {
+  const files: ImportFile[] = [];
+
+  if (req.isMultipart()) {
+    for await (const part of req.files()) {
+      const name = part.filename ?? '';
+      if (name && !/\.docx$/i.test(name)) throw new HttpError(400, `只支持 .docx 格式：${name}`);
+      const buffer = await part.toBuffer();
+      if (!buffer.length) throw new HttpError(400, `文件为空：${name || '未命名'}`);
+      if (buffer.length > 20 * 1024 * 1024) throw new HttpError(413, `文件超过 20MB：${name}`);
+      files.push({ buffer, filename: name, role: part.fieldname === 'paper' || part.fieldname === 'answer' ? part.fieldname : undefined });
+    }
+    if (!files.length) throw new HttpError(400, '没有收到文件');
+    if (files.some((file) => file.role) && (files.filter((file) => file.role === 'paper').length !== 1 || files.some((file) => !file.role))) {
+      throw new HttpError(400, '请上传一份试卷和至多一份参考答案');
+    }
+    if (files.length > 2) throw new HttpError(400, '一次最多上传「试卷 + 参考答案」两份文件');
+  } else {
+    const body = req.body as { sample?: boolean } | undefined;
+    if (body?.sample) {
+      const sample = path.join(ROOT, 'templates', '题目模板.docx');
+      if (!fs.existsSync(sample)) throw new HttpError(404, '示例模板不存在，请先运行 pnpm template');
+      files.push({ buffer: fs.readFileSync(sample), filename: '题目模板.docx' });
+    }
+  }
+
+  if (!files.length) throw new HttpError(400, '文件为空');
+
+  const result = await parseExamDocx(files);
+  let imageCount = externalizeQuestionImages(result.questions);
+  for (const section of result.sections) {
+    if (!section.html) continue;
+    const externalized = externalizeHtmlImages(section.html);
+    section.html = externalized.html;
+    imageCount += externalized.count;
+  }
+  if (imageCount) result.notes.unshift(`已提取并保留 ${imageCount} 张题目图片`);
+  return { ...result, filename: files.map((file) => file.filename).join(' + ') };
+}
+
+/** AI 试卷解析：只生成预览，不落库。 */
+export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number): Promise<ImportResult> {
+  let text = '';
+  let source = '文本内容';
+
+  if (req.isMultipart()) {
+    const part = await req.file();
+    if (!part) throw new HttpError(400, '请上传试卷文件');
+    if (!part.filename) throw new HttpError(400, '文件名不能为空');
+    const buffer = await part.toBuffer();
+    if (!buffer.length) throw new HttpError(400, '文件为空');
+    if (buffer.length > 50 * 1024 * 1024) throw new HttpError(413, '文件不能超过 50MB');
+    source = part.filename;
+    text = await extractAiPaperText(buffer, part.filename);
+  } else {
+    const parsed = aiBodySchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, '请提供试卷文本');
+    text = parsed.data.text;
+  }
+
+  text = text.trim();
+  if (text.length < 20) throw new HttpError(400, '试卷文本太短，至少需要 20 个字');
+  if (text.length > MAX_AI_TEXT) {
+    throw new HttpError(413, `试卷文本过长（${text.length} 字），请控制在 ${MAX_AI_TEXT} 字以内，或分段录入`);
+  }
+
+  const { result, model, latencyMs } = await generateAiPaper(teacherId, text);
+  result.notes.unshift(`AI 解析完成：${source} · 模型 ${model} · 用时 ${(latencyMs / 1000).toFixed(1)} 秒`);
+  result.notes.push('AI 解析结果仅供参考，请逐题核对题干、答案与分值后再确认录入。');
+  return result;
+}

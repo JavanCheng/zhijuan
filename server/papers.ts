@@ -208,6 +208,31 @@ export function capturePaperFromExam(
   return { paperId: paper.id, version: version.version, created: true, changed: true };
 }
 
+/** 在试卷库中新建试卷，并写入第一份不可变内容版本。 */
+export function createPaper(
+  teacherId: number,
+  meta: { title: string; subject?: string; grade?: string; description?: string; tags?: string[] },
+  content: PaperContent,
+): { paperId: number; versionId: number; version: number; changed: boolean } {
+  if (!content.questions.length) throw new HttpError(400, '试卷至少需要一道题');
+  const ts = nowIso();
+  const result = run(
+    `INSERT INTO papers (teacher_id, title, subject, grade, description, tags_json, current_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    teacherId,
+    meta.title.trim().slice(0, 160),
+    (meta.subject ?? '').trim().slice(0, 40),
+    (meta.grade ?? '').trim().slice(0, 40),
+    (meta.description ?? '').slice(0, 2000),
+    JSON.stringify(meta.tags ?? []),
+    ts,
+    ts,
+  );
+  const paper = get<PaperRow>('SELECT * FROM papers WHERE id = ?', result.lastInsertRowid)!;
+  const version = insertVersion(paper, content, '新增试卷');
+  return { paperId: paper.id, ...version };
+}
+
 /**
  * 在试卷库中编辑当前内容：内容变化时追加一个版本，不动任何已有考试及其使用记录。
  * 已发布考试固定到旧 paper_version_id，因此只会看到发布时的快照。

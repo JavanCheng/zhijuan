@@ -18,8 +18,14 @@ const exam = {
   questionCount: 0, createdAt: '2026-11-26T00:00:00Z', submissionCount: 0,
   gradedCount: 0, pendingCount: 0, reviewCount: 0,
 };
+const paper = {
+  id: 31, title: exam.title, subject: '', grade: '', description: '', tags: [], currentVersion: 1,
+  questionCount: 6, totalScore: 100, usageCount: 0, lastUsedAt: null, usages: [],
+  createdAt: exam.createdAt, updatedAt: exam.createdAt,
+};
 const responses = new Map([
   ['/api/teacher/exams', [exam]],
+  ['/api/teacher/papers', { papers: [paper], total: 1 }],
   ['/api/auth/runtime', { python: 'fixture', pythonSource: 'fixture', node: 'fixture' }],
   ['/api/teacher/analytics/meta', { classes: [], students: [], exams: [] }],
   ['/api/teacher/classes/overview', emptyOverview],

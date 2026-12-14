@@ -1,52 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
-  App as AntApp,
-  Button,
-  Card,
-  Image,
-  Space,
-  Spin,
-  Table,
-} from 'antd';
-import type { TableProps } from 'antd';
+import { Alert, App as AntApp, Button, Card, Space, Spin } from 'antd';
 import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { api, put } from '../../api';
 import type {
+  ImportResult,
   PaperDetail,
   QuestionSection,
   QuestionTeacher,
 } from '../../../shared/types';
-import { EmptyState, Page, PageHeader, Pill, SectionTag, TableSurface, TypeTag } from '../../ui';
-import { imageSources, scoreText, stripHtml } from '../../format';
+import { EmptyState, Page, PageHeader, Pill } from '../../ui';
+import { scoreText } from '../../format';
+import { PaperImportFlow } from './PaperImportFlow';
+import { PaperQuestionTable } from './PaperQuestionTable';
+import { paperContentPayload, questionNeedsManual, questionsFromImport } from './paper-content';
 import { QuestionCreator, type QuestionCreateDraft } from './QuestionCreator';
 import { QuestionEditor } from './QuestionEditor';
 import './paper-workspace.css';
-
-function answerCellText(question: QuestionTeacher): string {
-  if (question.type === 'code') return `${question.testCases.length} 个测试点`;
-  if (question.type === 'short') return 'AI 初评 / 人工';
-  const spec = question.answer;
-  if (!spec) return '—';
-  switch (spec.kind) {
-    case 'choice':
-      return spec.keys.join(' / ') || '—';
-    case 'bool':
-      return spec.value ? '正确' : '错误';
-    case 'fill':
-      return spec.blanks.map((accepted, index) => `第 ${index + 1} 空 ${accepted[0] ?? '—'}`).join('；');
-    case 'reference':
-      return spec.text ? '见参考答案' : '—';
-    default:
-      return '—';
-  }
-}
-
-function questionNeedsManual(question: QuestionCreateDraft): boolean {
-  if (question.type === 'short' || question.type === 'code') return true;
-  return question.answer.kind === 'fill' && Boolean(question.answer.manualBlanks?.some(Boolean));
-}
 
 export function TeacherPaperEditor() {
   const { id } = useParams();
@@ -62,6 +32,7 @@ export function TeacherPaperEditor() {
   const [saving, setSaving] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<QuestionTeacher | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
+  const [importExpanded, setImportExpanded] = useState(false);
 
   const load = useCallback(async () => {
     if (!Number.isInteger(paperId) || paperId <= 0) {
@@ -143,6 +114,13 @@ export function TeacherPaperEditor() {
     });
   }
 
+  function applyImport(result: ImportResult) {
+    setQuestions(questionsFromImport(result));
+    setSections(result.sections);
+    setDirty(true);
+    void message.success(`已载入 ${result.counts.total} 道题，保存修改后生效`);
+  }
+
   async function createQuestion(question: QuestionCreateDraft): Promise<QuestionTeacher> {
     const next: QuestionTeacher = {
       ...question,
@@ -160,26 +138,7 @@ export function TeacherPaperEditor() {
     if (!paper || !dirty || saving) return;
     setSaving(true);
     try {
-      const result = await put<{ ok: true; changed: boolean; paper: PaperDetail }>(`/api/teacher/papers/${paper.id}/content`, {
-        questions: questions.map((question) => ({
-          type: question.type,
-          stemHtml: question.stemHtml,
-          score: question.score,
-          options: question.options,
-          answer: question.answer,
-          explanationHtml: question.explanationHtml,
-          codeSpec: question.codeSpec,
-          testCases: question.testCases.map((testCase) => ({
-            stdin: testCase.stdin,
-            expectedStdout: testCase.expectedStdout,
-            score: testCase.score,
-            visible: testCase.visible,
-          })),
-          sectionIndex: question.sectionIndex,
-          needsManual: question.needsManual,
-        })),
-        sections,
-      });
+      const result = await put<{ ok: true; changed: boolean; paper: PaperDetail }>(`/api/teacher/papers/${paper.id}/content`, paperContentPayload(questions, sections));
       setPaper(result.paper);
       setQuestions(result.paper.questions);
       setSections(result.paper.sections);
@@ -205,64 +164,6 @@ export function TeacherPaperEditor() {
     );
   }
 
-  const columns: TableProps<QuestionTeacher>['columns'] = [
-    { title: '题号', dataIndex: 'seq', width: 58, align: 'center' },
-    ...(sections.length ? [{
-      title: '大题',
-      width: 116,
-      render: (_: unknown, question: QuestionTeacher) => {
-        const section = question.sectionIndex != null ? sections[question.sectionIndex] : undefined;
-        return section ? <SectionTag section={section} /> : <span className="text-[12px] text-ui-tertiary">—</span>;
-      },
-    }] : []),
-    { title: '题型', dataIndex: 'type', width: 84, render: (_, question) => <TypeTag type={question.type} /> },
-    {
-      title: '题干',
-      dataIndex: 'stemHtml',
-      render: (_, question) => {
-        const images = imageSources(question.stemHtml);
-        const text = stripHtml(question.stemHtml).slice(0, 130);
-        return (
-          <div className="paper-stem-cell">
-            <div className="paper-stem-summary">
-              {text || (images.length ? '（图片题）' : '')}
-              {images.length ? <Pill tone="blue">{images.length} 张图片</Pill> : null}
-            </div>
-            {images.length ? (
-              <div className="paper-stem-thumbs">
-                {images.slice(0, 3).map((src, index) => (
-                  <Image key={`${src}-${index}`} src={src} alt={`第 ${question.seq} 题图片 ${index + 1}`} width={56} height={42} className="paper-stem-thumb" preview />
-                ))}
-                {images.length > 3 ? <span className="paper-stem-more">+{images.length - 3}</span> : null}
-              </div>
-            ) : null}
-          </div>
-        );
-      },
-    },
-    {
-      title: '答案 / 测试点',
-      width: 170,
-      render: (_, question) => <span className="question-answer-cell">{answerCellText(question)}</span>,
-    },
-    {
-      title: '分值',
-      width: 86,
-      render: (_, question) => <span className="text-ui-primary">{scoreText(question.score)}</span>,
-    },
-    {
-      title: '操作',
-      width: 116,
-      align: 'right',
-      render: (_, question) => (
-        <Space size={2}>
-          <Button type="link" size="small" onClick={() => setEditingQuestion(question)}>编辑</Button>
-          <Button type="link" size="small" danger disabled={questions.length <= 1} onClick={() => removeQuestion(question)}>删除</Button>
-        </Space>
-      ),
-    },
-  ];
-
   return (
     <Page className="teacher-paper-workspace">
       <PageHeader
@@ -282,30 +183,48 @@ export function TeacherPaperEditor() {
         extra={<Button type="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>保存修改</Button>}
       />
 
-      <Alert
-        className="mb-4"
-        type="info"
-        showIcon
-        title="已发布考试固定使用发布时的试卷快照"
-        description="这里保存只更新试卷库的当前内容；已经发布或用于其他考试的试卷不会随之改变。"
-      />
+      <div className="grid gap-4">
+        <Alert
+          type="info"
+          showIcon
+          title="试卷库修改不影响已有考试"
+          description="这里保存只更新试卷库的当前内容；已经创建或发布的考试仍使用各自创建时选定的版本。"
+        />
 
-      <Card
-        title="题目列表"
-        extra={<Button icon={<PlusOutlined />} onClick={() => setCreatingQuestion(true)}>新增题目</Button>}
-        styles={{ body: { padding: 0 } }}
-      >
-        <TableSurface>
-          <Table
-            rowKey="id"
-            size="middle"
-            columns={columns}
-            dataSource={questions}
-            pagination={false}
-            scroll={{ x: sections.length ? 960 : 840 }}
+        <Card
+          className={`question-entry-card${importExpanded ? '' : ' is-collapsed'}`}
+          title="题目录入"
+          extra={(
+            <Button size="small" onClick={() => setImportExpanded((value) => !value)}>
+              {importExpanded ? '收起' : '录入或替换题目'}
+            </Button>
+          )}
+          styles={importExpanded ? undefined : { body: { display: 'none' } }}
+        >
+          {importExpanded ? (
+            <PaperImportFlow
+              hasQuestions={questions.length > 0}
+              onImported={applyImport}
+              onManual={() => setCreatingQuestion(true)}
+              onAiSettings={() => navigate('/teacher/ai')}
+            />
+          ) : null}
+        </Card>
+
+        <Card
+          title="题目列表"
+          extra={<Button icon={<PlusOutlined />} onClick={() => setCreatingQuestion(true)}>新增题目</Button>}
+          styles={{ body: { padding: 0 } }}
+        >
+          <PaperQuestionTable
+            questions={questions}
+            sections={sections}
+            onEdit={setEditingQuestion}
+            onRemove={removeQuestion}
+            removeDisabled={questions.length <= 1}
           />
-        </TableSurface>
-      </Card>
+        </Card>
+      </div>
 
       {editingQuestion ? (
         <QuestionEditor

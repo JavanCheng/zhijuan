@@ -80,12 +80,10 @@ try {
   console.log('\n▶ 录入解析（HTTP 上传两份 docx）');
   const teacher = await ensureDemoTeacher(ROOT_BASE);
   await call('POST', '/auth/teacher/login', { username: teacher.phone, password: teacher.password });
-  const exam = await call('POST', '/teacher/exams', { title: '川沙中学信息技术综合练习卷(1)', durationMin: 60 });
-
   const form = new FormData();
   form.append('file', new Blob([fs.readFileSync(PAPER)]), path.basename(PAPER));
   form.append('file', new Blob([fs.readFileSync(ANSWER)]), path.basename(ANSWER));
-  const parsed = await call('POST', `/teacher/exams/${exam.id}/import`, form, true);
+  const parsed = await call('POST', '/teacher/papers/import', form, true);
 
   check('解析出 32 题', parsed.counts.total === 32, `total=${parsed.counts.total}`);
   check('全卷 100 分', parsed.counts.totalScore === 100, `score=${parsed.counts.totalScore}`);
@@ -101,38 +99,53 @@ try {
   const imageRes = await fetch(`${ROOT_BASE}${imageSrcs[0]}`);
   check('图片可通过地址访问', imageRes.ok && imageRes.headers.get('content-type') === 'image/png', `status=${imageRes.status}`);
 
-  const merged = JSON.parse(JSON.stringify({ questions: parsed.questions, sections: parsed.sections }));
-  await call('PUT', `/teacher/exams/${exam.id}/questions`, merged);
-  const detail = await call('GET', `/teacher/exams/${exam.id}`);
-  check('入库后大题仍在', detail.sections.length === 4);
-  check('入库后 32 题', detail.questions.length === 32);
-  check('多选带漏选扣分', detail.questions.some((q) => q.answer?.missedDeduct === 1));
-  check('填空带逐空分值', detail.questions.some((q) => q.answer?.blankScores?.length > 0));
-  check('含人工评分空', detail.questions.some((q) => q.answer?.manualBlanks?.some(Boolean)));
-  check('编程题需人工', detail.questions.some((q) => q.type === 'code' && q.needsManual));
-  const savedHtml = [...detail.questions.map((q) => q.stemHtml), ...detail.sections.map((s) => s.html)].join('\n');
+  const created = await call('POST', '/teacher/papers', {
+    title: '川沙中学信息技术综合练习卷(1)',
+    subject: '信息科技',
+    grade: '高一',
+    description: '端到端自检试卷',
+    tags: ['e2e'],
+    questions: parsed.questions,
+    sections: parsed.sections,
+  });
+  const paperId = created.paperId;
+  const paper = created.paper;
+  check('试卷库创建试卷', created.ok && paper.questions.length === 32, `paper=${paperId}`);
+  check('创建后 4 道大题', paper.sections.length === 4);
+  check('创建后 32 题', paper.questions.length === 32);
+  check('多选带漏选扣分', paper.questions.some((q) => q.answer?.missedDeduct === 1));
+  check('填空带逐空分值', paper.questions.some((q) => q.answer?.blankScores?.length > 0));
+  check('含人工评分空', paper.questions.some((q) => q.answer?.manualBlanks?.some(Boolean)));
+  check('编程题需人工', paper.questions.some((q) => q.type === 'code' && q.needsManual));
+  const savedHtml = [...paper.questions.map((q) => q.stemHtml), ...paper.sections.map((s) => s.html)].join('\n');
   check('入库后图片地址仍可展示', [...savedHtml.matchAll(/<img\b/g)].length === 10 && !/data:image/.test(savedHtml));
 
+  const examResult = await call('POST', `/teacher/papers/${paperId}/exams`, { title: '川沙中学信息技术综合练习卷(1)', durationMin: 60 });
+  const exam = { id: examResult.examId };
+  const detail = await call('GET', `/teacher/exams/${exam.id}`);
+  check('考试使用所选试卷', detail.questions.length === 32 && detail.paper?.id === paperId && detail.paper?.version === 1);
+
   console.log('\n▶ 试卷资产');
-  await call('POST', `/teacher/exams/${exam.id}/publish`, { audience: { type: 'school' } });
   const paperList = await call('GET', '/teacher/papers');
-  check('发布自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
+  check('试卷列表包含新试卷', paperList.total === 1, `total=${paperList.total}`);
   check('列表带出使用考试', paperList.papers[0]?.usages?.[0]?.examId === exam.id);
-  const paperId = paperList.papers[0]?.id;
   check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
   const asset = await call('GET', `/teacher/papers/${paperId}`);
   check('资产保留参考答案', asset.questions.length === 32 && asset.questions.some((q) => q.answer != null));
   const assetHtml = [...asset.questions.map((q) => q.stemHtml), ...asset.sections.map((s) => s.html)].join('\n');
   check('资产版本保留图片', [...assetHtml.matchAll(/<img\b/g)].length === 10 && !/data:image/.test(assetHtml));
-  const copyResult = await call('POST', `/teacher/papers/${paperId}/exams`, { title: '从试卷资产复制', durationMin: 45 });
+  const copyResult = await call('POST', `/teacher/papers/${paperId}/exams`, { title: '从试卷库复制', durationMin: 45 });
   const copyDetail = await call('GET', `/teacher/exams/${copyResult.examId}`);
   check('从试卷资产新建考试并固定版本', copyDetail.questions.length === 32 && copyDetail.paper?.version === 1);
   const assetAfter = await call('GET', `/teacher/papers/${paperId}`);
   check('资产使用记录包含两场考试', assetAfter.usageCount === 2 && assetAfter.usages.length === 2, `usage=${assetAfter.usageCount}`);
 
-  // 回归：模板格式（【题型】）仍然可用
-  const legacyExam = await call('POST', '/teacher/exams', { title: '模板格式回归' });
-  const legacy = await call('POST', `/teacher/exams/${legacyExam.id}/import`, { sample: true });
+  await call('POST', `/teacher/exams/${exam.id}/publish`, { audience: { type: 'school' } });
+  const publishedAsset = await call('GET', `/teacher/papers/${paperId}`);
+  check('发布不会改写试卷版本', publishedAsset.currentVersion === 1, `version=${publishedAsset.currentVersion}`);
+
+  // 回归：模板格式（【题型】）仍可解析；产品流程走试卷库。
+  const legacy = await call('POST', '/teacher/papers/import', { sample: true });
   check('模板格式仍解析 6 题 / 100 分', legacy.counts.total === 6 && legacy.counts.totalScore === 100, `${legacy.counts.total} 题 / ${legacy.counts.totalScore} 分`);
   check('模板格式没有大题', legacy.sections.length === 0);
 

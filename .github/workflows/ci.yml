@@ -24,3 +24,4 @@ jobs:
       - run: pnpm exec tsx scripts/exam-lifecycle-check.ts
       - run: pnpm exec tsx scripts/admin-api-check.ts
       - run: pnpm import:test
+      - run: pnpm ai:import-check
