@@ -35,6 +35,7 @@ const TeacherSubmission = lazy(() => import('./pages/teacher/Submission').then((
 const TeacherPapers = lazy(() => import('./pages/teacher/Papers').then((module) => ({ default: module.TeacherPapers })));
 const TeacherPaperNew = lazy(() => import('./pages/teacher/PaperNew').then((module) => ({ default: module.TeacherPaperNew })));
 const TeacherPaperEditor = lazy(() => import('./pages/teacher/PaperEditor').then((module) => ({ default: module.TeacherPaperEditor })));
+const TeacherPaperPreviewPage = lazy(() => import('./pages/teacher/PaperPreview').then((module) => ({ default: module.TeacherPaperPreviewPage })));
 const TeacherResources = lazy(() => import('./pages/teacher/Resources').then((module) => ({ default: module.TeacherResources })));
 const TeacherAiSettings = lazy(() => import('./pages/teacher/AiSettings').then((module) => ({ default: module.TeacherAiSettings })));
 const TeacherAnalytics = lazy(() => import('./pages/teacher/Analytics').then((module) => ({ default: module.TeacherAnalytics })));
@@ -64,6 +65,7 @@ const TEACHER_NAV = [
 function teacherSection(pathname: string): string {
   if (pathname === '/teacher/papers/new') return '新增试卷';
   if (/^\/teacher\/papers\/\d+\/edit/.test(pathname)) return '编辑试卷';
+  if (/^\/teacher\/papers\/\d+\/preview/.test(pathname)) return '预览试卷';
   if (pathname.startsWith('/teacher/papers')) return '试卷库';
   if (pathname.startsWith('/teacher/analytics')) return '学情看板';
   if (pathname.startsWith('/teacher/classes')) return '班级与学生';
@@ -180,7 +182,7 @@ function WorkspaceShell({ admin = false }: { admin?: boolean }) {
           <div className="sider-section-label">{admin ? '系统管理' : '教学工作台'}</div>
           <nav className="sider-nav" aria-label="主要导航">
             {navigation.map((item) => {
-              const onTeacherExam = item.to === '/teacher' && !['试卷库', '新增试卷', '编辑试卷', '学情看板', '班级与学生', '教学资源', 'AI 设置'].includes(section);
+              const onTeacherExam = item.to === '/teacher' && !['试卷库', '新增试卷', '编辑试卷', '预览试卷', '学情看板', '班级与学生', '教学资源', 'AI 设置'].includes(section);
               return (
                 <UiTooltip key={item.to} title={!mobile && collapsed ? item.label : null} placement="right">
                   <NavLink to={item.to} end={item.end} aria-label={item.label} onClick={closeOverlay}
@@ -294,6 +296,7 @@ export function App() {
           <Route path="papers" element={<LazyRoute><TeacherPapers /></LazyRoute>} />
           <Route path="papers/new" element={<LazyRoute><TeacherPaperNew /></LazyRoute>} />
           <Route path="papers/:id/edit" element={<LazyRoute><TeacherPaperEditor /></LazyRoute>} />
+          <Route path="papers/:id/preview" element={<LazyRoute><TeacherPaperPreviewPage /></LazyRoute>} />
           <Route path="resources" element={<LazyRoute><TeacherResources /></LazyRoute>} />
           <Route path="ai" element={<LazyRoute><TeacherAiSettings /></LazyRoute>} />
           <Route path="exam/:id" element={<LazyRoute><TeacherExam /></LazyRoute>} />

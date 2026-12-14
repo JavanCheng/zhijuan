@@ -20,6 +20,7 @@ export interface PreviewPaper {
 interface TeacherPaperPreviewProps {
   exam: PreviewPaper;
   onBack?: () => void;
+  backLabel?: string;
   draft?: boolean;
   actions?: ReactNode;
 }
@@ -155,7 +156,7 @@ function AnswerPreview({ question }: { question: QuestionTeacher }) {
   return reference ? <div className="teacher-paper-reference-text">{reference}</div> : <NoReference>{question.needsManual ? '未提供参考答案 · AI 初评 / 教师评分' : undefined}</NoReference>;
 }
 
-export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam.status === 'draft', actions }: TeacherPaperPreviewProps) {
+export function TeacherPaperPreview({ exam, onBack, backLabel = '返回考试列表', draft = !exam.status || exam.status === 'draft', actions }: TeacherPaperPreviewProps) {
   const groups = useMemo(() => groupQuestions(exam.questions, exam.sections), [exam.questions, exam.sections]);
   const questionCount = exam.questions.length;
   const missingCount = exam.questions.filter((question) => !hasReference(question)).length;
@@ -175,7 +176,7 @@ export function TeacherPaperPreview({ exam, onBack, draft = !exam.status || exam
     <div className="teacher-paper-preview" aria-label="试卷预览">
       {(onBack || actions) ? (
         <div className="teacher-paper-toolbar">
-          {onBack ? <Button className="teacher-paper-back" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>返回考试列表</Button> : <span />}
+          {onBack ? <Button className="teacher-paper-back" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>{backLabel}</Button> : <span />}
           {actions ? <div className="teacher-paper-actions">{actions}</div> : null}
         </div>
       ) : null}

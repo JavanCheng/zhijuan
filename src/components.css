@@ -48,6 +48,8 @@
 .ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section, .ant-dropdown .ant-dropdown-menu {
   border: 1px solid var(--ui-border-strong);
 }
+/* 弹窗内滚动到顶/底时不要继续带动页面；长试卷预览已改为独立页面。 */
+.ant-modal .ant-modal-body { overscroll-behavior: contain; }
 .ant-tooltip { pointer-events: none; }
 .ant-tooltip .ant-tooltip-container { box-shadow: none; }
 .ant-avatar.shell-avatar { font-size: 13px; background: var(--ui-background-muted); color: var(--ui-content-primary); }

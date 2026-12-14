@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App as AntApp,
   Button,
@@ -30,13 +30,11 @@ import {
 } from '@ant-design/icons';
 import { api, del, patch, post } from '../../api';
 import type {
-  PaperDetail,
   PaperListItem,
   PaperUsageLink,
 } from '../../../shared/types';
 import { EmptyState, IconButton, Page, PageHeader, Pill, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
-import { TeacherPaperPreview } from './TeacherPaperPreview';
 
 const { Text } = Typography;
 
@@ -56,13 +54,12 @@ const USAGE_OPTIONS: Array<{ label: string; value: UsageFilter }> = [
 export function TeacherPapers() {
   const navigate = useNavigate();
   const { message, modal } = AntApp.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<PaperListResponse | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [usage, setUsage] = useState<UsageFilter>('all');
-  const [keyword, setKeyword] = useState('');
-
-  const [preview, setPreview] = useState<PaperDetail | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const usageParam = searchParams.get('usage');
+  const usage: UsageFilter = usageParam === 'used' || usageParam === 'unused' ? usageParam : 'all';
+  const keyword = searchParams.get('q') ?? '';
 
   const [createFor, setCreateFor] = useState<PaperListItem | null>(null);
   const [createForm] = Form.useForm<{ title: string; durationMin: number; description?: string }>();
@@ -91,14 +88,15 @@ export function TeacherPapers() {
     return () => { active = false; };
   }, [load]);
 
-  async function previewPaper(id: number) {
-    try {
-      const detail = await api<PaperDetail>(`/api/teacher/papers/${id}`);
-      setPreview(detail);
-      setPreviewOpen(true);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '加载试卷失败');
-    }
+  function updateFilter(key: 'usage' | 'q', value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (!value || (key === 'usage' && value === 'all')) next.delete(key);
+    else next.set(key, value);
+    setSearchParams(next, { replace: true });
+  }
+
+  function clearFilters() {
+    setSearchParams(new URLSearchParams(), { replace: true });
   }
 
   const filtered = useMemo(() => {
@@ -157,14 +155,13 @@ export function TeacherPapers() {
     try { values = await editForm.validateFields(); } catch { return; }
     setSavingEdit(true);
     try {
-      const detail = await patch<PaperDetail>(`/api/teacher/papers/${editingId}`, {
+      await patch(`/api/teacher/papers/${editingId}`, {
         title: values.title.trim(),
         subject: (values.subject ?? '').trim(),
         grade: (values.grade ?? '').trim(),
         description: (values.description ?? '').trim(),
         tags: values.tags ?? [],
       });
-      if (preview?.id === editingId) setPreview(detail);
       setEditingId(null);
       void message.success('试卷信息已更新');
       await load();
@@ -187,10 +184,6 @@ export function TeacherPapers() {
       onOk: async () => {
         try {
           await del(`/api/teacher/papers/${paper.id}`);
-          if (preview?.id === paper.id) {
-            setPreview(null);
-            setPreviewOpen(false);
-          }
           void message.success('已删除');
           await load();
         } catch (err) {
@@ -202,7 +195,7 @@ export function TeacherPapers() {
   }
 
   function handlePaperAction(key: string, paper: PaperListItem) {
-    if (key === 'preview') void previewPaper(paper.id);
+    if (key === 'preview') navigate(`/teacher/papers/${paper.id}/preview`, { state: { fromPapers: true } });
     else if (key === 'edit-content') navigate(`/teacher/papers/${paper.id}/edit`);
     else if (key === 'edit-info') openEdit(paper);
     else if (key === 'create') openCreateExam(paper);
@@ -319,7 +312,7 @@ export function TeacherPapers() {
                 className="max-w-full overflow-x-auto"
                 aria-label="试卷使用情况"
                 value={usage}
-                onChange={setUsage}
+                onChange={(value) => updateFilter('usage', value)}
                 options={USAGE_OPTIONS.map((option) => ({
                   ...option,
                   label: `${option.label} ${(data.papers ?? []).filter((paper) => (
@@ -336,7 +329,7 @@ export function TeacherPapers() {
                 aria-label="搜索试卷、学科、年级或标签"
                 placeholder="搜索试卷、学科或标签"
                 value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => updateFilter('q', event.target.value)}
               />
             </div>
           </Card>
@@ -358,10 +351,7 @@ export function TeacherPapers() {
             action={data.papers.length ? (
               keyword || usage !== 'all'
                 ? (
-                  <Button onClick={() => {
-                    setKeyword('');
-                    setUsage('all');
-                  }}>清除筛选</Button>
+                  <Button onClick={clearFilters}>清除筛选</Button>
                 )
                 : undefined
             ) : (
@@ -432,27 +422,6 @@ export function TeacherPapers() {
           <Form.Item label="标签" name="tags"><Select mode="tags" maxTagCount={6} placeholder="回车添加标签，例如：期中、算法" tokenSeparators={[',', '，']} /></Form.Item>
           <Form.Item label="说明" name="description"><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         </Form>
-      </Modal>
-
-      <Modal
-        open={previewOpen}
-        title="试卷预览"
-        width={1080}
-        footer={null}
-        onCancel={() => setPreviewOpen(false)}
-        styles={{ body: { maxHeight: '74vh', overflowY: 'auto' } }}
-      >
-        {preview ? (
-          <TeacherPaperPreview
-            exam={{
-              title: preview.title,
-              description: preview.description,
-              questions: preview.questions,
-              sections: preview.sections,
-              totalScore: preview.totalScore,
-            }}
-          />
-        ) : null}
       </Modal>
     </Page>
   );
