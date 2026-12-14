@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -13,11 +14,10 @@ import {
   Segmented,
   Select,
   Skeleton,
-  Space,
   Table,
   Typography,
 } from 'antd';
-import type { TableProps } from 'antd';
+import type { MenuProps, TableProps } from 'antd';
 import {
   BookOutlined,
   DeleteOutlined,
@@ -25,6 +25,7 @@ import {
   EyeOutlined,
   FileAddOutlined,
   HistoryOutlined,
+  InfoCircleOutlined,
   MoreOutlined,
   PlusOutlined,
   SearchOutlined,
@@ -37,7 +38,7 @@ import type {
   PaperVersionMeta,
   PaperUsageItem,
 } from '../../../shared/types';
-import { EmptyState, IconButton, Page, PageHeader, Pill, StatCard, ExamStatusTag, TableSurface } from '../../ui';
+import { EmptyState, Page, PageHeader, Pill, ExamStatusTag, TableSurface } from '../../ui';
 import { formatDate, scoreText } from '../../format';
 import { TeacherPaperPreview } from './TeacherPaperPreview';
 
@@ -46,16 +47,14 @@ const { Text, Paragraph } = Typography;
 interface PaperListResponse {
   papers: PaperListItem[];
   total: number;
-  active: number;
-  archived: number;
-  versions: number;
-  usages: number;
 }
 
-const STATUS_OPTIONS = [
+type UsageFilter = 'all' | 'used' | 'unused';
+
+const USAGE_OPTIONS: Array<{ label: string; value: UsageFilter }> = [
   { label: '全部', value: 'all' },
-  { label: '维护中', value: 'active' },
-  { label: '已归档', value: 'archived' },
+  { label: '已使用', value: 'used' },
+  { label: '未使用', value: 'unused' },
 ];
 
 export function TeacherPapers() {
@@ -65,7 +64,7 @@ export function TeacherPapers() {
   const { message, modal } = AntApp.useApp();
   const [data, setData] = useState<PaperListResponse | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [status, setStatus] = useState<'all' | 'active' | 'archived'>('all');
+  const [usage, setUsage] = useState<UsageFilter>('all');
   const [keyword, setKeyword] = useState('');
 
   const [selected, setSelected] = useState<PaperDetail | null>(null);
@@ -77,15 +76,11 @@ export function TeacherPapers() {
   const [createForm] = Form.useForm<{ title: string; durationMin: number; description?: string }>();
   const [creatingExam, setCreatingExam] = useState(false);
 
-  const [versionFor, setVersionFor] = useState<PaperDetail | null>(null);
+  const [versionFor, setVersionFor] = useState<PaperListItem | null>(null);
   const [versionForm] = Form.useForm<{ examId: number; note?: string }>();
   const [savingVersion, setSavingVersion] = useState(false);
 
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const [archiveForm] = Form.useForm<{ examId: number; title?: string }>();
-  const [archiving, setArchiving] = useState(false);
-
-  const [editOpen, setEditOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm] = Form.useForm<{ title: string; subject?: string; grade?: string; description?: string; tags?: string[] }>();
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -120,8 +115,8 @@ export function TeacherPapers() {
   }, [load]);
 
   useEffect(() => {
-    if ((createFor || versionFor || archiveOpen) && exams === null) void loadExams();
-  }, [createFor, versionFor, archiveOpen, exams, loadExams]);
+    if (versionFor && exams === null) void loadExams();
+  }, [versionFor, exams, loadExams]);
 
   const openDetail = useCallback(async (id: number) => {
     setDrawerOpen(true);
@@ -144,23 +139,28 @@ export function TeacherPapers() {
     void openDetail(paperId);
   }, [data, deepLinkPaper, openDetail, selected?.id]);
 
-  async function refreshDetail(id: number) {
-    const detail = await api<PaperDetail>(`/api/teacher/papers/${id}`);
-    setSelected(detail);
-    await load();
+  async function previewPaper(id: number) {
+    try {
+      const detail = await api<PaperDetail>(`/api/teacher/papers/${id}`);
+      setSelected(detail);
+      setPreviewOpen(true);
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '加载试卷失败');
+    }
   }
 
   const filtered = useMemo(() => {
     const text = keyword.trim().toLocaleLowerCase();
     return (data?.papers ?? []).filter((paper) => {
-      if (status !== 'all' && paper.status !== status) return false;
+      if (usage === 'used' && paper.usageCount === 0) return false;
+      if (usage === 'unused' && paper.usageCount > 0) return false;
       if (!text) return true;
       return paper.title.toLocaleLowerCase().includes(text)
         || paper.subject.toLocaleLowerCase().includes(text)
         || paper.grade.toLocaleLowerCase().includes(text)
         || paper.tags.some((tag) => tag.toLocaleLowerCase().includes(text));
     });
-  }, [data, status, keyword]);
+  }, [data, usage, keyword]);
 
   function openCreateExam(paper: PaperListItem) {
     setCreateFor(paper);
@@ -180,7 +180,7 @@ export function TeacherPapers() {
       });
       setCreateFor(null);
       setDrawerOpen(false);
-      void message.success('已从试卷资产创建未发布考试');
+      void message.success('已用这份试卷创建未发布考试');
       navigate(`/teacher/exam/${result.examId}`);
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '创建考试失败');
@@ -201,32 +201,11 @@ export function TeacherPapers() {
       });
       void message.success(result.changed ? `已保存为 v${result.version}` : '内容与当前版本一致，未新增版本');
       setVersionFor(null);
-      await refreshDetail(versionFor.id);
+      await load();
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '保存版本失败');
     } finally {
       setSavingVersion(false);
-    }
-  }
-
-  async function archiveFromExam() {
-    if (archiving) return;
-    let values;
-    try { values = await archiveForm.validateFields(); } catch { return; }
-    setArchiving(true);
-    try {
-      const result = await post<{ paperId: number; created: boolean }>('/api/teacher/papers/from-exam', {
-        examId: values.examId,
-        title: values.title?.trim() || undefined,
-      });
-      void message.success(result.created ? '已把这场考试沉淀为试卷资产' : '已追加到已有试卷资产');
-      setArchiveOpen(false);
-      await load();
-      await openDetail(result.paperId);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '归档失败');
-    } finally {
-      setArchiving(false);
     }
   }
 
@@ -238,24 +217,24 @@ export function TeacherPapers() {
       description: paper.description,
       tags: paper.tags,
     });
-    setEditOpen(true);
+    setEditingId(paper.id);
   }
 
   async function saveEdit() {
-    if (!selected || savingEdit) return;
+    if (!editingId || savingEdit) return;
     let values;
     try { values = await editForm.validateFields(); } catch { return; }
     setSavingEdit(true);
     try {
-      const detail = await patch<PaperDetail>(`/api/teacher/papers/${selected.id}`, {
+      const detail = await patch<PaperDetail>(`/api/teacher/papers/${editingId}`, {
         title: values.title.trim(),
         subject: (values.subject ?? '').trim(),
         grade: (values.grade ?? '').trim(),
         description: (values.description ?? '').trim(),
         tags: values.tags ?? [],
       });
-      setSelected(detail);
-      setEditOpen(false);
+      if (selected?.id === editingId) setSelected(detail);
+      setEditingId(null);
       void message.success('试卷信息已更新');
       await load();
     } catch (err) {
@@ -265,32 +244,12 @@ export function TeacherPapers() {
     }
   }
 
-  function changeStatus(paper: PaperListItem, next: 'active' | 'archived') {
-    modal.confirm({
-      title: next === 'archived' ? '归档试卷' : '恢复试卷',
-      content: next === 'archived'
-        ? `归档后「${paper.title}」不再出现在默认列表，已使用它的考试与成绩不受影响。`
-        : `恢复后「${paper.title}」可以继续用于新建考试。`,
-      okText: next === 'archived' ? '归档' : '恢复',
-      cancelText: '取消',
-      onOk: async () => {
-        try {
-          const detail = await patch<PaperDetail>(`/api/teacher/papers/${paper.id}`, { status: next });
-          if (selected?.id === paper.id) setSelected(detail);
-          void message.success(next === 'archived' ? '已归档' : '已恢复');
-          await load();
-        } catch (err) {
-          void message.error(err instanceof Error ? err.message : '操作失败');
-          throw err;
-        }
-      },
-    });
-  }
-
   function removePaper(paper: PaperListItem) {
     modal.confirm({
-      title: '删除试卷资产',
-      content: `确定永久删除「${paper.title}」吗？只有从未被考试使用过的试卷才能删除。`,
+      title: '删除试卷',
+      content: paper.usageCount
+        ? `「${paper.title}」已被 ${paper.usageCount} 场考试使用。删除后，历史考试与成绩不受影响，但这份试卷及其版本、使用记录不可恢复。`
+        : `确定永久删除「${paper.title}」吗？这份试卷及其版本记录会一并删除。`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -311,9 +270,18 @@ export function TeacherPapers() {
     });
   }
 
+  function handlePaperAction(key: string, paper: PaperListItem) {
+    if (key === 'detail') void openDetail(paper.id);
+    else if (key === 'preview') void previewPaper(paper.id);
+    else if (key === 'edit') openEdit(paper);
+    else if (key === 'create') openCreateExam(paper);
+    else if (key === 'version') setVersionFor(paper);
+    else if (key === 'delete') removePaper(paper);
+  }
+
   const columns: TableProps<PaperListItem>['columns'] = [
     {
-      title: '试卷资产',
+      title: '试卷',
       dataIndex: 'title',
       render: (_, paper) => (
         <div className="min-w-0">
@@ -335,16 +303,6 @@ export function TeacherPapers() {
       ),
     },
     {
-      title: '版本',
-      width: 120,
-      render: (_, paper) => (
-        <div>
-          <div className="font-medium text-ui-primary">v{paper.currentVersion}</div>
-          <Text type="secondary" style={{ fontSize: 11 }}>共 {paper.versionCount} 个版本</Text>
-        </div>
-      ),
-    },
-    {
       title: '使用',
       width: 130,
       render: (_, paper) => (
@@ -360,20 +318,31 @@ export function TeacherPapers() {
       render: (_, paper) => <Text type="secondary" style={{ fontSize: 11.5 }}>{formatDate(paper.lastUsedAt)}</Text>,
     },
     {
-      title: '状态',
-      width: 90,
-      render: (_, paper) => paper.status === 'active' ? <Pill tone="green">维护中</Pill> : <Pill>已归档</Pill>,
-    },
-    {
       title: '操作',
-      width: 160,
-      render: (_, paper) => (
-        <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
-          <Button size="small" type="link" onClick={() => void openDetail(paper.id)}>查看</Button>
-          <Button size="small" type="primary" disabled={paper.status !== 'active'} onClick={() => openCreateExam(paper)}>新建考试</Button>
-          <IconButton size="small" label={`${paper.title} 更多操作`} icon={<MoreOutlined />} onClick={() => openDetail(paper.id)} />
-        </div>
-      ),
+      width: 96,
+      render: (_, paper) => {
+        const items: MenuProps['items'] = [
+          { key: 'detail', icon: <InfoCircleOutlined />, label: '查看详情' },
+          { key: 'preview', icon: <EyeOutlined />, label: '预览试卷' },
+          { key: 'edit', icon: <EditOutlined />, label: '编辑信息' },
+          { type: 'divider' },
+          { key: 'create', icon: <PlusOutlined />, label: '用此试卷新建考试' },
+          { key: 'version', icon: <HistoryOutlined />, label: '保存新版本' },
+          { type: 'divider' },
+          { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true },
+        ];
+        return (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items,
+              onClick: ({ key }) => handlePaperAction(key, paper),
+            }}
+          >
+            <Button size="small" icon={<MoreOutlined />} aria-label={`${paper.title} 操作`}>操作</Button>
+          </Dropdown>
+        );
+      },
     },
   ];
 
@@ -382,53 +351,48 @@ export function TeacherPapers() {
     .map((exam) => ({ value: exam.id, label: `${exam.title} · ${exam.questionCount} 题` }));
 
   return (
-    <Page className="teacher-layout-papers">
+    <Page className="teacher-layout-papers max-w-[1260px]">
       <PageHeader
         title="试卷库"
-        subtitle="把试卷当作长期资产维护：版本、标签、使用记录与来源都可追溯；新建考试时直接复用历史试卷。"
+        subtitle="考试发布后会自动进入试卷库；可预览内容、维护信息，或直接用历史试卷新建考试。"
         extra={
-          <>
-            <Button icon={<HistoryOutlined />} onClick={() => setArchiveOpen(true)} disabled={exams !== null && examOptions.length === 0}>
-              从考试归档
-            </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/teacher')}>
-              新建考试
-            </Button>
-          </>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/teacher')}>
+            新建考试
+          </Button>
         }
       />
 
-      <div className="teacher-kpi-grid mb-5">
-        <StatCard label="试卷资产" value={data?.total ?? 0} suffix="份" icon={<BookOutlined />} tone="blue" hint={`${data?.active ?? 0} 份维护中`} />
-        <StatCard label="版本总数" value={data?.versions ?? 0} suffix="个" icon={<HistoryOutlined />} tone="purple" hint="每次保存都可回溯" />
-        <StatCard label="被考试使用" value={data?.usages ?? 0} suffix="次" icon={<FileAddOutlined />} tone="teal" hint="创建考试时固定版本" />
-        <StatCard label="已归档" value={data?.archived ?? 0} suffix="份" icon={<BookOutlined />} tone={data?.archived ? 'amber' : 'gray'} hint="归档不影响历史成绩" />
-      </div>
-
-      <Card
-        className="mb-4"
-        styles={{ body: { padding: '12px 16px' } }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented
-            className="max-w-full overflow-x-auto"
-            value={status}
-            onChange={(value) => setStatus(value as 'all' | 'active' | 'archived')}
-            options={STATUS_OPTIONS.map((option) => ({
-              ...option,
-              label: `${option.label} ${(data?.papers ?? []).filter((paper) => option.value === 'all' || paper.status === option.value).length}`,
-            }))}
-          />
-          <Input
-            className="!w-full sm:!w-[260px]"
-            allowClear
-            prefix={<SearchOutlined className="text-ui-tertiary" />}
-            placeholder="搜索试卷、学科或标签"
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-          />
+      {data ? (
+        <div className="mb-5">
+          <Card styles={{ body: { padding: '16px 20px' } }}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <Segmented<UsageFilter>
+                className="max-w-full overflow-x-auto"
+                aria-label="试卷使用情况"
+                value={usage}
+                onChange={setUsage}
+                options={USAGE_OPTIONS.map((option) => ({
+                  ...option,
+                  label: `${option.label} ${(data.papers ?? []).filter((paper) => (
+                    option.value === 'all'
+                    || (option.value === 'used' && paper.usageCount > 0)
+                    || (option.value === 'unused' && paper.usageCount === 0)
+                  )).length}`,
+                }))}
+              />
+              <Input
+                className="!w-full sm:!w-[260px]"
+                allowClear
+                prefix={<SearchOutlined className="text-ui-tertiary" aria-hidden />}
+                aria-label="搜索试卷、学科、年级或标签"
+                placeholder="搜索试卷、学科或标签"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+              />
+            </div>
+          </Card>
         </div>
-      </Card>
+      ) : null}
 
       {data === null ? (
         loadFailed ? <EmptyState title="试卷库暂不可用" action={<Button onClick={() => void load()}>重试</Button>} /> : <Skeleton paragraph={{ rows: 8 }} />
@@ -439,17 +403,21 @@ export function TeacherPapers() {
             title={data.papers.length ? '没有匹配的试卷' : '试卷库还是空的'}
             description={
               data.papers.length
-                ? '试试其他状态或关键词。'
-                : '考试发布后，系统会自动把这份试卷沉淀为资产；也可以把已有考试手动归档进来。'
+                ? '试试其他使用情况或关键词。'
+                : '考试发布后，系统会自动把试卷收进这里。'
             }
-            action={
-              <>
-                <Button icon={<HistoryOutlined />} onClick={() => setArchiveOpen(true)} disabled={exams !== null && examOptions.length === 0}>
-                  从考试归档
-                </Button>
-                <Button type="primary" onClick={() => navigate('/teacher')}>去考试管理</Button>
-              </>
-            }
+            action={data.papers.length ? (
+              keyword || usage !== 'all'
+                ? (
+                  <Button onClick={() => {
+                    setKeyword('');
+                    setUsage('all');
+                  }}>清除筛选</Button>
+                )
+                : undefined
+            ) : (
+              <Button type="primary" onClick={() => navigate('/teacher')}>去考试管理</Button>
+            )}
           />
         </Card>
       ) : (
@@ -460,12 +428,8 @@ export function TeacherPapers() {
               size="middle"
               columns={columns}
               dataSource={filtered}
-              pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 份试卷资产` }}
-              scroll={{ x: 940 }}
-              onRow={(paper) => ({
-                onClick: () => void openDetail(paper.id),
-                style: { cursor: 'pointer' },
-              })}
+              pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 份试卷` }}
+              scroll={{ x: 780 }}
             />
           </TableSurface>
         </Card>
@@ -474,7 +438,7 @@ export function TeacherPapers() {
       <Drawer
         open={drawerOpen}
         width="min(760px, 96vw)"
-        title={selected ? selected.title : '试卷资产'}
+        title={selected ? selected.title : '试卷'}
         onClose={() => {
           setDrawerOpen(false);
           setSelected(null);
@@ -488,22 +452,10 @@ export function TeacherPapers() {
       >
         {detailLoading && !selected ? <Skeleton paragraph={{ rows: 10 }} /> : selected ? (
           <div className="grid gap-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {selected.status === 'active' ? <Pill tone="green">维护中</Pill> : <Pill>已归档</Pill>}
-                {selected.subject ? <Pill tone="blue">{selected.subject}</Pill> : null}
-                {selected.grade ? <Pill tone="teal">{selected.grade}</Pill> : null}
-                {selected.tags.map((tag) => <Pill key={tag}>{tag}</Pill>)}
-              </div>
-              <Space size={4} wrap>
-                <Button size="small" icon={<EyeOutlined />} onClick={() => setPreviewOpen(true)}>预览</Button>
-                <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(selected)}>编辑</Button>
-                <Button size="small" icon={<HistoryOutlined />} onClick={() => setVersionFor(selected)}>保存新版本</Button>
-                {selected.status === 'active'
-                  ? <Button size="small" onClick={() => changeStatus(selected, 'archived')}>归档</Button>
-                  : <Button size="small" onClick={() => changeStatus(selected, 'active')}>恢复</Button>}
-                <Button size="small" danger icon={<DeleteOutlined />} onClick={() => removePaper(selected)}>删除</Button>
-              </Space>
+            <div className="flex flex-wrap items-center gap-2">
+              {selected.subject ? <Pill tone="blue">{selected.subject}</Pill> : null}
+              {selected.grade ? <Pill tone="teal">{selected.grade}</Pill> : null}
+              {selected.tags.map((tag) => <Pill key={tag}>{tag}</Pill>)}
             </div>
 
             <div className="rounded-2xl border border-ui-line bg-ui-subtle px-4 py-3">
@@ -523,10 +475,7 @@ export function TeacherPapers() {
             ) : null}
 
             <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="text-[13px] font-semibold text-ui-primary"><HistoryOutlined className="mr-1.5" />版本历史</div>
-                <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => setCreateFor(selected)} disabled={selected.status !== 'active'}>用此试卷新建考试</Button>
-              </div>
+              <div className="mb-2 text-[13px] font-semibold text-ui-primary"><HistoryOutlined className="mr-1.5" />版本历史</div>
               <Table<PaperVersionMeta>
                 rowKey="id"
                 size="small"
@@ -582,7 +531,7 @@ export function TeacherPapers() {
         destroyOnHidden
       >
         <div className="mb-4 text-[12px] leading-6 text-ui-secondary">
-          系统会把当前版本 v{createFor?.currentVersion} 复制到新考试；之后修改考试题目不会影响试卷资产。
+          系统会把当前版本 v{createFor?.currentVersion} 复制到新考试；之后修改考试题目不会影响试卷库中的这份试卷。
         </div>
         <Form form={createForm} layout="vertical" requiredMark={false}>
           <Form.Item label="考试名称" name="title" rules={[{ required: true, whitespace: true, message: '请填写考试名称' }, { max: 120 }]}>
@@ -621,36 +570,13 @@ export function TeacherPapers() {
       </Modal>
 
       <Modal
-        open={archiveOpen}
-        title="把考试沉淀为试卷资产"
-        okText="保存为资产"
-        cancelText="取消"
-        confirmLoading={archiving}
-        onOk={() => void archiveFromExam()}
-        onCancel={() => { if (!archiving) setArchiveOpen(false); }}
-        destroyOnHidden
-      >
-        <div className="mb-4 text-[12px] leading-6 text-ui-secondary">
-          考试发布后会自动沉淀为试卷资产。这里可以手动补充归档：选择一场考试，系统会按题号保存为试卷版本并记录使用关系。
-        </div>
-        <Form form={archiveForm} layout="vertical" requiredMark={false}>
-          <Form.Item label="来源考试" name="examId" rules={[{ required: true, message: '请选择考试' }]}>
-            <Select showSearch optionFilterProp="label" placeholder="选择一场考试" options={examOptions} />
-          </Form.Item>
-          <Form.Item label="资产名称（可选）" name="title">
-            <Input maxLength={160} placeholder="留空则使用考试名称" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        open={editOpen}
+        open={editingId !== null}
         title="编辑试卷信息"
         okText="保存"
         cancelText="取消"
         confirmLoading={savingEdit}
         onOk={() => void saveEdit()}
-        onCancel={() => { if (!savingEdit) setEditOpen(false); }}
+        onCancel={() => { if (!savingEdit) setEditingId(null); }}
         destroyOnHidden
       >
         <Form form={editForm} layout="vertical" requiredMark={false}>

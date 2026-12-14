@@ -114,8 +114,9 @@ try {
   check('入库后图片地址仍可展示', [...savedHtml.matchAll(/<img\b/g)].length === 10 && !/data:image/.test(savedHtml));
 
   console.log('\n▶ 试卷资产');
+  await call('POST', `/teacher/exams/${exam.id}/publish`, { audience: { type: 'school' } });
   const paperList = await call('GET', '/teacher/papers');
-  check('录入自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
+  check('发布自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
   const paperId = paperList.papers[0]?.id;
   check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
   const asset = await call('GET', `/teacher/papers/${paperId}`);
@@ -133,8 +134,6 @@ try {
   const legacy = await call('POST', `/teacher/exams/${legacyExam.id}/import`, { sample: true });
   check('模板格式仍解析 6 题 / 100 分', legacy.counts.total === 6 && legacy.counts.totalScore === 100, `${legacy.counts.total} 题 / ${legacy.counts.totalScore} 分`);
   check('模板格式没有大题', legacy.sections.length === 0);
-
-  await call('POST', `/teacher/exams/${exam.id}/publish`, { audience: { type: 'school' } });
 
   console.log('\n▶ 学生作答 + 自动判分');
   cookie = '';
@@ -191,7 +190,7 @@ try {
   check('SQL 填空忽略空格差异（6 分）', autoOf(20) === 6, `auto=${autoOf(20)}`);
   check('含人工空的填空只给自动分（2 分）', autoOf(4) === 2, `auto=${autoOf(4)}`);
   check('含人工空的填空标记需人工', sub.answers.find((a) => a.questionId === bySeq.get(4).id)?.autoDetail?.needsManual === true);
-  check('编程题标记需人工', sub.answers.find((a) => a.questionId === bySeq.get(32).id)?.autoDetail?.needsManual === true);
+  check('未作答编程题无需人工复核', sub.answers.find((a) => a.questionId === bySeq.get(32).id)?.autoDetail?.needsManual === false);
 
   console.log('\n▶ 学生成绩页');
   await call('POST', `/teacher/exams/${exam.id}/close`, { action: 'collect' });

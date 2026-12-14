@@ -219,7 +219,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // 删除考试：任意状态都可删。连同答卷、评分任务与应考名单一起清理；
-  // 试卷库中已归档的试卷资产保留，只移除这场考试的使用记录（外键级联）。
+  // 试卷库中的试卷资产保留，只移除这场考试的使用记录（外键级联）。
   app.delete('/teacher/exams/:id', async (req) => {
     const user = requireTeacher(req);
     const exam = loadOwnedExam(user.id, Number((req.params as { id: string }).id));

@@ -143,7 +143,6 @@ CREATE TABLE IF NOT EXISTS papers (
   grade TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
   current_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -214,7 +213,7 @@ CREATE INDEX IF NOT EXISTS idx_exams_teacher ON exams(teacher_id, created_at DES
 CREATE INDEX IF NOT EXISTS idx_grading_tasks_submission ON grading_tasks(submission_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_entity_action ON audit_logs(entity, action, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_role_active_class ON users(role, is_active, class_id);
-CREATE INDEX IF NOT EXISTS idx_papers_teacher ON papers(teacher_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_papers_teacher ON papers(teacher_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_paper_versions_paper ON paper_versions(paper_id, version);
 CREATE INDEX IF NOT EXISTS idx_paper_usages_paper ON paper_usages(paper_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_resources_builtin ON teaching_resources(builtin_key) WHERE builtin_key IS NOT NULL;
@@ -236,44 +235,56 @@ ensureColumn('teacher_ai_configs', 'protocol', "protocol TEXT NOT NULL DEFAULT '
  * 一次性数据迁移。只执行一次，避免每次启动都扫描/改写历史答卷。
  * 以后需要修历史数据时，递增 DATA_MIGRATION_VERSION 并追加新的迁移分支。
  */
-const DATA_MIGRATION_VERSION = 1;
+const DATA_MIGRATION_VERSION = 2;
 
 function runOneTimeDataMigrations(): void {
   const version = get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
   if (version >= DATA_MIGRATION_VERSION) return;
   tx(() => {
-    // 自动分默认确认：升级后不再提供「确认全部自动分」按钮。
-    // 只处理无需复核的题；尚未由 AI 初评定分的主观题、AI 初评失败、代码题未满分等仍保留人工处理。
-    run(
-      `UPDATE answers SET final_score = auto_score, graded_at = COALESCE(graded_at, ?)
-       WHERE id IN (
-         SELECT a.id FROM answers a JOIN questions q ON q.id = a.question_id
-         WHERE a.final_score IS NULL AND a.auto_score IS NOT NULL AND NOT (${reviewRequired})
-       )`,
-      new Date().toISOString(),
-    );
-    run(
-      `UPDATE submissions SET final_score = COALESCE(
-         (SELECT SUM(COALESCE(a.final_score, a.auto_score, 0)) FROM answers a WHERE a.submission_id = submissions.id), 0
-       )
-       WHERE final_score IS NULL AND status = 'graded'`,
-    );
-    // 术语统一：早期试卷版本说明里的“导入”改为“录入”
-    run("UPDATE paper_versions SET note = '从 Word 录入' WHERE note = '从 Word 导入'");
-    run("UPDATE paper_versions SET note = '从考试归档' WHERE note = '从考试导入'");
-    // 术语统一：内置试卷样例中未被教师改过的说明也改为“录入”
-    run(
-      'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
-      '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的录入格式。',
-      'paper-sample',
-      '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的导入格式。',
-    );
-    run(
-      'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
-      '与真实试卷样例配套的参考答案。录入时可单独上传，系统会按题号与试卷对齐。',
-      'paper-sample-answer',
-      '与真实试卷样例配套的参考答案。导入时可单独上传，系统会按题号与试卷对齐。',
-    );
+    if (version < 1) {
+      // 自动分默认确认：升级后不再提供「确认全部自动分」按钮。
+      // 只处理无需复核的题；尚未由 AI 初评定分的主观题、AI 初评失败、代码题未满分等仍保留人工处理。
+      run(
+        `UPDATE answers SET final_score = auto_score, graded_at = COALESCE(graded_at, ?)
+         WHERE id IN (
+           SELECT a.id FROM answers a JOIN questions q ON q.id = a.question_id
+           WHERE a.final_score IS NULL AND a.auto_score IS NOT NULL AND NOT (${reviewRequired})
+         )`,
+        new Date().toISOString(),
+      );
+      run(
+        `UPDATE submissions SET final_score = COALESCE(
+           (SELECT SUM(COALESCE(a.final_score, a.auto_score, 0)) FROM answers a WHERE a.submission_id = submissions.id), 0
+         )
+         WHERE final_score IS NULL AND status = 'graded'`,
+      );
+      // 术语统一：早期试卷版本说明里的“导入”改为“录入”
+      run("UPDATE paper_versions SET note = '从 Word 录入' WHERE note = '从 Word 导入'");
+      run("UPDATE paper_versions SET note = '从考试归档' WHERE note = '从考试导入'");
+      // 术语统一：内置试卷样例中未被教师改过的说明也改为“录入”
+      run(
+        'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
+        '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的录入格式。',
+        'paper-sample',
+        '一份真实排版的信息科技练习卷，用来说明「试卷 + 参考答案」两份 Word 的导入格式。',
+      );
+      run(
+        'UPDATE teaching_resources SET description = ? WHERE builtin_key = ? AND description = ?',
+        '与真实试卷样例配套的参考答案。录入时可单独上传，系统会按题号与试卷对齐。',
+        'paper-sample-answer',
+        '与真实试卷样例配套的参考答案。导入时可单独上传，系统会按题号与试卷对齐。',
+      );
+    }
+    if (version < 2) {
+      // 试卷不再有归档 / 维护状态。删除遗留状态列后，历史归档试卷直接回到正常列表。
+      const hasStatus = all<{ name: string }>('PRAGMA table_info(papers)').some((column) => column.name === 'status');
+      if (hasStatus) {
+        run('DROP INDEX IF EXISTS idx_papers_teacher');
+        run('ALTER TABLE papers DROP COLUMN status');
+      }
+      run('DROP INDEX IF EXISTS idx_papers_teacher');
+      run('CREATE INDEX IF NOT EXISTS idx_papers_teacher ON papers(teacher_id, updated_at)');
+    }
     db.exec(`PRAGMA user_version = ${DATA_MIGRATION_VERSION}`);
   });
 }

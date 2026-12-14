@@ -612,8 +612,6 @@ export interface BatchTeacherResult {
 
 /* ── 试卷资产 ─────────────────────────────────────────── */
 
-export type PaperStatus = 'active' | 'archived';
-
 export interface PaperLink {
   id: number;
   title: string;
@@ -627,11 +625,9 @@ export interface PaperListItem {
   grade: string;
   description: string;
   tags: string[];
-  status: PaperStatus;
   currentVersion: number;
   questionCount: number;
   totalScore: number;
-  versionCount: number;
   usageCount: number;
   studentCount: number;
   lastUsedAt: string | null;

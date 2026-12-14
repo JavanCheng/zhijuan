@@ -8,7 +8,6 @@ import type {
   Option,
   PaperDetail,
   PaperListItem,
-  PaperStatus,
   PaperUsageItem,
   PaperVersionMeta,
   QuestionSection,
@@ -44,7 +43,6 @@ export interface PaperRow {
   grade: string;
   description: string;
   tags_json: string;
-  status: PaperStatus;
   current_version: number;
   created_at: string;
   updated_at: string;
@@ -194,8 +192,8 @@ export function capturePaperFromExam(
 
   const ts = nowIso();
   const result = run(
-    `INSERT INTO papers (teacher_id, title, subject, grade, description, tags_json, status, current_version, created_at, updated_at)
-     VALUES (?, ?, '', '', ?, ?, 'active', 0, ?, ?)`,
+    `INSERT INTO papers (teacher_id, title, subject, grade, description, tags_json, current_version, created_at, updated_at)
+     VALUES (?, ?, '', '', ?, ?, 0, ?, ?)`,
     teacherId,
     (meta.title ?? exam.title).trim().slice(0, 160) || exam.title,
     meta.description ?? exam.description,
@@ -233,7 +231,6 @@ export function createExamFromPaper(
   input: { title?: string; description?: string; durationMin?: number },
 ): number {
   const paper = getPaperRow(teacherId, paperId);
-  if (paper.status !== 'active') throw new HttpError(409, '已归档的试卷不能直接新建考试，请先恢复');
   const version = latestVersion(paper.id);
   if (!version) throw new HttpError(409, '试卷还没有版本内容');
   const content = parseJson<PaperContent>(version.content_json, { questions: [], sections: [] });
@@ -296,7 +293,6 @@ export function createExamFromPaper(
 function toListItem(row: PaperRow & {
   question_count: number | null;
   total_score: number | null;
-  version_count: number;
   usage_count: number;
   student_count: number;
   last_used_at: string | null;
@@ -308,11 +304,9 @@ function toListItem(row: PaperRow & {
     grade: row.grade,
     description: row.description,
     tags: parseTags(row.tags_json),
-    status: row.status,
     currentVersion: row.current_version,
     questionCount: row.question_count ?? 0,
     totalScore: row.total_score ?? 0,
-    versionCount: row.version_count,
     usageCount: row.usage_count,
     studentCount: row.student_count,
     lastUsedAt: row.last_used_at,
@@ -321,26 +315,24 @@ function toListItem(row: PaperRow & {
   };
 }
 
-export function listPapers(teacherId: number, status?: PaperStatus): PaperListItem[] {
+export function listPapers(teacherId: number): PaperListItem[] {
   const rows = all<PaperRow & {
     question_count: number | null;
     total_score: number | null;
-    version_count: number;
     usage_count: number;
     student_count: number;
     last_used_at: string | null;
   }>(
     `SELECT p.*, v.question_count, v.total_score,
-       (SELECT COUNT(*) FROM paper_versions pv WHERE pv.paper_id = p.id) AS version_count,
        (SELECT COUNT(*) FROM paper_usages pu WHERE pu.paper_id = p.id) AS usage_count,
        (SELECT COALESCE(SUM((SELECT COUNT(*) FROM submissions s WHERE s.exam_id = pu.exam_id)), 0)
           FROM paper_usages pu WHERE pu.paper_id = p.id) AS student_count,
        (SELECT MAX(pu.created_at) FROM paper_usages pu WHERE pu.paper_id = p.id) AS last_used_at
      FROM papers p
      LEFT JOIN paper_versions v ON v.paper_id = p.id AND v.version = p.current_version
-     WHERE p.teacher_id = ? ${status ? "AND p.status = ?" : ''}
+     WHERE p.teacher_id = ?
      ORDER BY p.updated_at DESC, p.id DESC`,
-    ...(status ? [teacherId, status] : [teacherId]),
+    teacherId,
   );
   return rows.map(toListItem);
 }

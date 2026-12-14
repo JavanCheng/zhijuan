@@ -15,6 +15,7 @@ const { HttpError } = await import('../server/http.ts');
 const { authRoutes } = await import('../server/routes/auth.ts');
 const { teacherRoutes } = await import('../server/routes/teacher.ts');
 const { studentRoutes } = await import('../server/routes/student.ts');
+const { paperRoutes } = await import('../server/routes/papers.ts');
 const app = Fastify();
 
 try {
@@ -26,6 +27,7 @@ try {
   await app.register(authRoutes, { prefix: '/api' });
   await app.register(teacherRoutes, { prefix: '/api' });
   await app.register(studentRoutes, { prefix: '/api' });
+  await app.register(paperRoutes, { prefix: '/api' });
   const stamp = nowIso();
   const add = (sql: string, ...args: (string | number)[]) => run(sql, ...args).lastInsertRowid;
   const classA = add('INSERT INTO classes (name, created_at) VALUES (?, ?)', '回归甲班', stamp);
@@ -194,7 +196,22 @@ try {
   assert.ok(listed.some((exam) => exam.id === first.id));
   assert.ok(listed.every((exam) => exam.progress && typeof exam.progress.submitted === 'number'));
 
-  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长与删除考试。');
+  // 试卷库不再维护状态；被考试使用的试卷也可直接删除，历史考试与成绩保留。
+  const firstPaper = (await call('GET', first.tool, teacherSid, 200)).json<ExamDetailTeacher>().paper;
+  assert.ok(firstPaper, '发布后应自动沉淀试卷');
+  const papersBefore = (await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number; usageCount: number }>; total: number }>();
+  const target = papersBefore.papers.find((paper) => paper.id === firstPaper.id);
+  assert.ok(target && target.usageCount === 1, '应记录这场考试的使用关系');
+  await call('PATCH', `/teacher/papers/${firstPaper.id}`, teacherSid, 400, { status: 'archived' });
+  await call('DELETE', `/teacher/papers/${firstPaper.id}`, teacherSid, 200);
+  const papersAfter = (await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number }> }>();
+  assert.ok(!papersAfter.papers.some((paper) => paper.id === firstPaper.id));
+  assert.equal((await call('GET', first.tool, teacherSid, 200)).json<ExamDetailTeacher>().paper, null);
+  assert.equal((await call('GET', `/student/submissions/${started}`, a1Sid, 200)).json().score, 3);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_versions WHERE paper_id = ?').get(firstPaper.id).c, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_usages WHERE paper_id = ?').get(firstPaper.id).c, 0);
+
+  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长、删除考试与试卷。');
 } finally {
   await app.close();
   db.close();

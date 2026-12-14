@@ -82,7 +82,7 @@ runtime/                内置 Python（gitignored，可选）
 2. **角色与归属**：每个新路由先选守卫；教师数据再校验 `teacher_id`；不要信任前端传入的角色或教师 id。班级与学生资产只允许管理员写（`/admin/classes*`、`/admin/students*`），教师端只保留 `GET /teacher/classes/overview` 只读入口。
 3. **发布名单是快照**：发布时写 `exam_audiences` + `exam_participants`；发布后新增 / 调班学生不会自动加入。没有 `exam_audiences` 的历史考试对所有启用学生开放。学生取卷、保存草稿、提交都要走 `studentCanAccess`。撤回发布时必须清空这两张表，避免残留名单。
 4. **试卷版本不可变**：`paper_versions` 只追加；内容相同不重复建版本（`content_hash`）。考试是资产的一次实例化，编辑考试不得反向改历史版本。
-5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。
+5. **发布时才沉淀试卷资产**：未发布考试的导入、解析、题目修改都不生成 `papers` / `paper_versions`；`capturePaperFromExam` 只在发布动作里调用。试卷不再有维护 / 归档状态；删除试卷只清理试卷、版本与使用关系，不得改动历史考试或成绩。
 6. **审计留痕**：人工改分、考试信息修改 / 发布 / 撤回 / 结束 / 删除 / 发布成绩、名册导入、账号增删改 / 重置密码、AI 配置增删改都应写 `audit_logs`。自动确认与 AI 初评的 provenance 写入 `answers.auto_detail_json`（`aiGraded` / `aiScore` / `aiComment`）；新增敏感写操作时补 `audit()`。
 7. **事务边界**：一次请求内多表写入用 `tx()`；`queueSubmission`（改提交状态 + 补空答案 + 入队）必须与调用方在同一事务。
 8. **迁移可重入**：新增列走 `ensureColumn()`，新增表用 `CREATE TABLE IF NOT EXISTS`，一次性数据修复走 `DATA_MIGRATION_VERSION` + `PRAGMA user_version`，不要在每次启动时无条件扫描历史表。旧演示数据清理只在 `db.ts` 的严格条件下执行。
@@ -159,7 +159,7 @@ runtime/                内置 Python（gitignored，可选）
 | AI 试卷录入 | `pnpm ai:import-check` | 无（临时库 + 本地 mock，:8797 / :8803） |
 | AI 主观题初评 | `pnpm ai:grading-check` | 无（临时库 + 本地 mock） |
 | 管理员接口 | `pnpm exec tsx scripts/admin-api-check.ts` | 无（临时库） |
-| 考试生命周期 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
+| 考试生命周期 / 试卷删除 | `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 无（临时库） |
 | 名册预检 | `pnpm exec tsx scripts/roster-preview-check.ts` | 无（临时库） |
 | 真实卷端到端 | `node scripts/e2e-real-paper.mjs` | 无（临时 DATA_DIR + :8799） |
 | 真实卷视觉 | `node scripts/visual-check-real-paper.mjs` | `pnpm build` + 本机 Edge（临时 DATA_DIR + :8799） |

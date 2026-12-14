@@ -291,7 +291,7 @@ export function TeacherExam() {
       title: submissions ? '删除考试及全部答卷' : '删除考试',
       content: submissions
         ? `将同时删除 ${submissions} 份答卷、评分记录和 ${exam.questions.length} 道题，且不可恢复。${active ? `当前还有 ${active} 人正在作答。` : ''}`
-        : `删除后学生将无法看到这场考试，且不可恢复。${exam.paper ? '试卷库中已归档的试卷会保留。' : ''}`,
+        : `删除后学生将无法看到这场考试，且不可恢复。${exam.paper ? '试卷库中的试卷会保留。' : ''}`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -311,7 +311,7 @@ export function TeacherExam() {
     if (!exam) return;
     modal.confirm({
       title: '撤回考试',
-      content: `撤回后考试回到未发布状态，学生将无法看到。${exam.paper ? '试卷库中已归档的试卷会保留。' : ''}`,
+      content: `撤回后考试回到未发布状态，学生将无法看到。${exam.paper ? '试卷库中的试卷会保留。' : ''}`,
       okText: '确认撤回',
       cancelText: '取消',
       onOk: async () => {
