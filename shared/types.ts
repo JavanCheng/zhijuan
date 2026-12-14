@@ -629,8 +629,8 @@ export interface PaperListItem {
   questionCount: number;
   totalScore: number;
   usageCount: number;
-  studentCount: number;
   lastUsedAt: string | null;
+  usages: PaperUsageLink[];
   createdAt: string;
   updatedAt: string;
 }
@@ -644,13 +644,17 @@ export interface PaperVersionMeta {
   createdAt: string;
 }
 
-export interface PaperUsageItem {
+/** 试卷列表里直接展示 / 跳转的考试使用记录。 */
+export interface PaperUsageLink {
   examId: number;
   examTitle: string;
   examStatus: ExamStatus;
   version: number;
-  studentCount: number;
   createdAt: string;
+}
+
+export interface PaperUsageItem extends PaperUsageLink {
+  studentCount: number;
 }
 
 export interface PaperDetail extends PaperListItem {

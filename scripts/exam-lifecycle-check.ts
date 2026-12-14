@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
-import type { ExamDetailTeacher, ExamProgress } from '../shared/types.ts';
+import type { ExamDetailTeacher, ExamProgress, PaperDetail } from '../shared/types.ts';
 
 // pnpm exec tsx scripts/exam-lifecycle-check.ts
 const dataDir = await mkdtemp(join(tmpdir(), 'zhijuan-lifecycle-'));
@@ -199,9 +199,27 @@ try {
   // 试卷库不再维护状态；被考试使用的试卷也可直接删除，历史考试与成绩保留。
   const firstPaper = (await call('GET', first.tool, teacherSid, 200)).json<ExamDetailTeacher>().paper;
   assert.ok(firstPaper, '发布后应自动沉淀试卷');
-  const papersBefore = (await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number; usageCount: number }>; total: number }>();
+  const papersBefore = (await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number; usageCount: number; usages: Array<{ examId: number; examTitle: string }> }>; total: number }>();
   const target = papersBefore.papers.find((paper) => paper.id === firstPaper.id);
   assert.ok(target && target.usageCount === 1, '应记录这场考试的使用关系');
+  assert.deepEqual(target.usages.map((usage) => usage.examId), [first.id], '列表应能关联到使用它的考试');
+
+  // 在试卷库编辑内容会追加试卷版本；已发布考试仍固定使用发布时的快照。
+  const paperDetail = (await call('GET', `/teacher/papers/${firstPaper.id}`, teacherSid, 200)).json<PaperDetail>();
+  const editedPaper = (await call('PUT', `/teacher/papers/${firstPaper.id}/content`, teacherSid, 200, {
+    questions: paperDetail.questions.map((question, index) => index === 0
+      ? { ...question, stemHtml: `${question.stemHtml}<p>试卷库编辑标记</p>` }
+      : question),
+    sections: paperDetail.sections,
+  })).json<{ changed: boolean; version: number; paper: PaperDetail }>();
+  assert.equal(editedPaper.changed, true);
+  assert.equal(editedPaper.version, paperDetail.currentVersion + 1);
+  assert.ok(editedPaper.paper.questions[0].stemHtml.includes('试卷库编辑标记'));
+  const publishedExamAfterEdit = (await call('GET', first.tool, teacherSid, 200)).json<ExamDetailTeacher>();
+  assert.equal(publishedExamAfterEdit.paper?.version, 1, '已发布考试仍应指向发布时的试卷版本');
+  assert.ok(!publishedExamAfterEdit.questions[0].stemHtml.includes('试卷库编辑标记'));
+  assert.equal((await call('GET', `/teacher/papers/${firstPaper.id}`, teacherSid, 200)).json<PaperDetail>().usages[0].version, 1);
+
   await call('PATCH', `/teacher/papers/${firstPaper.id}`, teacherSid, 400, { status: 'archived' });
   await call('DELETE', `/teacher/papers/${firstPaper.id}`, teacherSid, 200);
   const papersAfter = (await call('GET', '/teacher/papers', teacherSid, 200)).json<{ papers: Array<{ id: number }> }>();
@@ -211,7 +229,7 @@ try {
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_versions WHERE paper_id = ?').get(firstPaper.id).c, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM paper_usages WHERE paper_id = ?').get(firstPaper.id).c, 0);
 
-  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长、删除考试与试卷。');
+  console.log('考试闭环 API 回归通过：完整应考名单、定向发卷、转班后名单固定、未交卷、收卷与不收草稿、评分异常、人工复核、成绩发布、撤回发布、服务端时长、试卷编辑、删除考试与试卷。');
 } finally {
   await app.close();
   db.close();

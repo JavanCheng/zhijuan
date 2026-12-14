@@ -102,7 +102,7 @@
 | --- | --- |
 | 班级与学生（只读） | 用单张表格查看管理员配置的可用班级，以及已分班且启用的学生；不显示停用学生、未分班学生、启停状态或 KPI 统计卡片；不提供新增、编辑、启停、导入、删除等写操作，也没有启停状态筛选；发布考试时从这些班级中选择应考范围 |
 | 建考试 | 标题、说明、时长（1–600 分钟）；未发布时可在「考试设置」里随时改标题、说明、时长与开放时间 |
-| 试卷库 | 考试发布后自动沉淀试卷资产；顶部按使用情况筛选与搜索，表格展示内容、使用与最近使用，操作集中在每行下拉菜单；可编辑信息、保存版本、删除或直接新建考试 |
+| 试卷库 | 考试发布后自动沉淀试卷资产；顶部按使用情况筛选与搜索，表格展示题量、使用考试与最近使用；使用考试可直接跳转，行内操作下拉支持预览、编辑试卷、编辑信息、新建考试与删除 |
 | 教学资源 | 内置题目模板、名册模板、真实试卷样例；支持上传 Word / Excel / PDF / PPT / 图片等共享资源，先看详情再下载 |
 | Word 录入 | 先选场景：**标准试卷**（题目与答案同文档）或 **题目、答案分开**（两份 `.docx`）；录入先解析预览、标出错误与警告，确认后再入库 |
 | AI 智能录入 | 用教师自己配置的模型，把上传的 `.docx / .txt / .md` 试卷整理成标准题目；不要求固定排版，同样先预览、逐题核对，再确认写入 |
@@ -472,6 +472,7 @@ zhijuan/
 │  ├─ exam-lifecycle.ts        # 发布名单快照、批量进度、收卷排队、服务端时长
 │  ├─ serialize.ts             # 行 → DTO
 │  ├─ papers.ts                # 试卷资产：快照、版本、使用记录、从资产建考试
+│  ├─ question-content.ts      # 题型 / 整卷校验 schema（考试与试卷编辑共用）
 │  ├─ resources.ts             # 教学资源：内置模板登记、文件读取
 │  ├─ media.ts                 # 题目图片：data URI 提取、内容哈希落盘
 │  ├─ ai.ts                    # 教师 AI 配置：加密存储、连接测试、统一模型调用
@@ -536,7 +537,7 @@ zhijuan/
 | `pnpm ai:import-check` | AI 录入自检：临时库 + mock 模型，覆盖文本 / docx、预览不写库、确认入库与坏输出（不访问外网） |
 | `pnpm ai:grading-check` | 主观题 AI 初评自检：客观题自动定分、AI 初评、失败回退人工、发布门槛（不访问外网） |
 | `pnpm exec tsx scripts/admin-api-check.ts` | 管理员接口自检（临时库） |
-| `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 考试生命周期接口自检：发布范围、收卷 / 丢弃、发布门槛、试卷删除（临时库） |
+| `pnpm exec tsx scripts/exam-lifecycle-check.ts` | 考试生命周期接口自检：发布范围、收卷 / 丢弃、发布门槛、试卷编辑与删除（临时库） |
 | `pnpm exec tsx scripts/roster-preview-check.ts` | 名册预检令牌与整批写入自检（临时库） |
 | `node scripts/e2e-real-paper.mjs` | 真实卷端到端校验：录入两份 docx → 发布 → 作答 → 自动判分（临时库） |
 | `node scripts/visual-check-real-paper.mjs` | 真实卷浏览器视觉校验，截图输出到 `shots/real-paper/` |
@@ -635,9 +636,9 @@ zhijuan/
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/teacher/papers` | 试卷资产列表 |
+| GET | `/api/teacher/papers` | 试卷资产列表（含使用考试关联） |
 | GET | `/api/teacher/papers/:id` | 试卷资产详情（当前内容、版本、使用记录） |
-| POST | `/api/teacher/papers/:id/versions` | 从一场考试追加试卷版本 |
+| PUT | `/api/teacher/papers/:id/content` | 保存试卷内容；生成试卷版本，不影响已有考试快照 |
 | PATCH | `/api/teacher/papers/:id` | 编辑名称 / 学科 / 年级 / 标签 |
 | DELETE | `/api/teacher/papers/:id` | 删除试卷（历史考试与成绩保留，版本与使用记录随之清理） |
 | POST | `/api/teacher/papers/:id/exams` | 从试卷资产新建未发布考试 |

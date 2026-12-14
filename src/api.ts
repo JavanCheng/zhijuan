@@ -6,7 +6,7 @@ export class ApiError extends Error {
   }
 }
 
-type Body = Record<string, unknown> | FormData | undefined;
+type Body = object | undefined;
 
 export async function api<T>(path: string, init: { method?: string; body?: Body } = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -46,7 +46,7 @@ export async function api<T>(path: string, init: { method?: string; body?: Body 
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-export const post = <T>(path: string, body?: Record<string, unknown>) => api<T>(path, { method: 'POST', body });
-export const put = <T>(path: string, body?: Record<string, unknown>) => api<T>(path, { method: 'PUT', body });
-export const patch = <T>(path: string, body?: Record<string, unknown>) => api<T>(path, { method: 'PATCH', body });
+export const post = <T>(path: string, body?: object) => api<T>(path, { method: 'POST', body });
+export const put = <T>(path: string, body?: object) => api<T>(path, { method: 'PUT', body });
+export const patch = <T>(path: string, body?: object) => api<T>(path, { method: 'PATCH', body });
 export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' });

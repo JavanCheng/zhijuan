@@ -179,9 +179,9 @@
 
 ```text
 试卷库 /teacher/papers
-  → GET /teacher/papers（列表；页面按使用情况筛选与搜索）
+  → GET /teacher/papers（列表；含使用考试关联，页面按使用情况筛选与搜索）
   → GET /teacher/papers/:id（当前内容 + 版本历史 + 使用记录）
-  → POST /teacher/papers/:id/versions { examId, note }
+  → PUT /teacher/papers/:id/content（保存编辑后的内容；写不可变版本）
   → POST /teacher/papers/:id/exams { title, durationMin }
        → 复制当前版本到新考试（questions / test_cases / sections）
        → 写 paper_usages，固定 paper_version_id
@@ -198,7 +198,7 @@
 设计取舍：
 
 - **版本不可变**：每次保存写入 `paper_versions`，不覆盖旧版本；考试使用记录固定到具体版本，保证“这份成绩用的是哪一版试卷”可追溯。
-- **考试是实例**：从试卷资产新建考试时复制一份题目，考试后续编辑/发布不会反向污染资产，资产后续修订也不会改变历史考试。
+- **考试是实例**：从试卷资产新建考试时复制一份题目，考试后续编辑/发布不会反向污染资产；在试卷库编辑并保存只追加试卷版本，已发布考试仍固定使用发布时的快照。
 - **发布时自动沉淀**：未发布前的解析、录入和修改都不生成试卷资产；考试正式发布时才自动创建或追加资产，教师不需要额外“另存为”。试卷库不再设维护 / 归档状态，删除即移除试卷；历史考试与成绩不随试卷删除而改变。
 - **资源与模板同源**：题目模板、名册模板、真实卷样例都登记为教学资源；下载统一走资源接口，页面只负责展示说明与明确的下载动作。
 
@@ -342,7 +342,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 2. `shared/grading.ts`：加 `gradeObjective` 分支（若可自动判分）。
 3. `server/import/type-map.ts`：加题型别名；`server/import/docx.ts`（模板格式）与 `server/import/paper.ts`（真实试卷格式）各补答案解析与校验。
 4. 前端：`src/pages/student/Exam.tsx` 的 `QuestionInput` 加渲染，`src/format.ts` 的 `formatStudentAnswer` / `formatAnswerSpec` 加展示，`src/ui.tsx` 的 `TYPE_LABEL` / `TYPE_TONE` 补一条。
-5. `server/routes/teacher.ts` 的 `questionSchema` / 手动新增校验补题型分支，`needs_manual` 判定同步。
+5. `server/question-content.ts` 的 `questionSchema` / `server/routes/teacher.ts` 手动新增校验补题型分支，`needs_manual` 判定同步。
 
 ### 5.3 大题（材料题）与部分分
 
@@ -373,7 +373,7 @@ server/runner/run.ts     执行器：进程、超时、输出截断、清理
 - 班级与学生：管理员端使用完整管理页（班级卡片 + 学生名册表格，支持 Excel/CSV 预检后导入、手动增改、启停、软删除、下载名册模板）；教师端只渲染一张只读学生表（学号 / 姓名 / 班级），仅显示已分班且启用的学生和有启用学生的班级，不呈现 KPI 统计卡片、班级卡片、启停状态、启停筛选和写操作。
 - 考试管理：多条考试拼成一组，相邻卡片用 1px 负边距重叠边框；仅首张上方和末张下方保留圆角，中间连接处为直角。桌面端右侧操作列固定 340px 宽，题目信息列因此不会随按钮数量左右漂移。
 - 卡片 / 面板内的表格统一用 `TableSurface`：外层留 12–16px 内边距（窄屏 8–12px），表格自身带圆角描边，避免贴住容器边框。
-- 试卷库：顶部只保留使用情况筛选与搜索，下方直接是试卷表格；表格展示内容、使用与最近使用，行内「操作」下拉提供详情、预览、编辑、新建考试、保存版本与删除；详情抽屉承载版本历史和使用记录。
+- 试卷库：顶部只保留使用情况筛选与搜索，下方直接是试卷表格；表格展示题量、使用考试与最近使用，使用考试可直接跳转，行内「操作」下拉提供预览、编辑试卷、编辑信息、新建考试与删除；编辑试卷进入独立的题目编辑页。
 - 教学资源：分类卡片 + 详情抽屉；内置模板与教师上传资源同表管理，下载必须显式点击。
 - 学生端：列表 → 作答（单题 + 答题卡 + 倒计时 + 自动保存）→ 成绩（轮询至发布）。
 - 组件全部来自 **antd v6**（Layout / Menu / Table / Form / Upload / Modal / Statistic / Result 等），通过 `ConfigProvider` 统一主题；`src/tokens.css` 是设计令牌的唯一来源，`src/theme.ts` 把令牌映射成 antd token，`src/appearance.tsx` 负责浅色 / 深色 / 跟随系统。

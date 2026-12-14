@@ -9,6 +9,7 @@ import type {
   PaperDetail,
   PaperListItem,
   PaperUsageItem,
+  PaperUsageLink,
   PaperVersionMeta,
   QuestionSection,
   QuestionTeacher,
@@ -207,22 +208,18 @@ export function capturePaperFromExam(
   return { paperId: paper.id, version: version.version, created: true, changed: true };
 }
 
-/** 从任意一场自己的考试追加一个版本，并把这场考试记为该试卷的使用记录。 */
-export function addVersionFromExam(
+/**
+ * 在试卷库中编辑当前内容：内容变化时追加一个版本，不动任何已有考试及其使用记录。
+ * 已发布考试固定到旧 paper_version_id，因此只会看到发布时的快照。
+ */
+export function savePaperContent(
   teacherId: number,
   paperId: number,
-  examId: number,
-  note: string,
+  content: PaperContent,
 ): { versionId: number; version: number; changed: boolean } {
   const paper = getPaperRow(teacherId, paperId);
-  const exam = get<{ id: number; teacher_id: number }>('SELECT id, teacher_id FROM exams WHERE id = ?', examId);
-  if (!exam) throw new HttpError(404, '考试不存在');
-  if (exam.teacher_id !== teacherId) throw new HttpError(403, '无权访问该考试');
-  const content = snapshotExamContent(examId);
-  if (!content.questions.length) throw new HttpError(400, '这场考试还没有题目，不能保存为试卷版本');
-  const version = insertVersion(paper, content, note || '从考试保存');
-  upsertUsage(paper.id, version.versionId, examId, teacherId);
-  return version;
+  if (!content.questions.length) throw new HttpError(400, '试卷至少需要一道题');
+  return insertVersion(paper, content, '在试卷库中编辑');
 }
 
 export function createExamFromPaper(
@@ -294,9 +291,8 @@ function toListItem(row: PaperRow & {
   question_count: number | null;
   total_score: number | null;
   usage_count: number;
-  student_count: number;
   last_used_at: string | null;
-}): PaperListItem {
+}, usages: PaperUsageLink[]): PaperListItem {
   return {
     id: row.id,
     title: row.title,
@@ -308,8 +304,8 @@ function toListItem(row: PaperRow & {
     questionCount: row.question_count ?? 0,
     totalScore: row.total_score ?? 0,
     usageCount: row.usage_count,
-    studentCount: row.student_count,
     lastUsedAt: row.last_used_at,
+    usages,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -320,13 +316,10 @@ export function listPapers(teacherId: number): PaperListItem[] {
     question_count: number | null;
     total_score: number | null;
     usage_count: number;
-    student_count: number;
     last_used_at: string | null;
   }>(
     `SELECT p.*, v.question_count, v.total_score,
        (SELECT COUNT(*) FROM paper_usages pu WHERE pu.paper_id = p.id) AS usage_count,
-       (SELECT COALESCE(SUM((SELECT COUNT(*) FROM submissions s WHERE s.exam_id = pu.exam_id)), 0)
-          FROM paper_usages pu WHERE pu.paper_id = p.id) AS student_count,
        (SELECT MAX(pu.created_at) FROM paper_usages pu WHERE pu.paper_id = p.id) AS last_used_at
      FROM papers p
      LEFT JOIN paper_versions v ON v.paper_id = p.id AND v.version = p.current_version
@@ -334,7 +327,35 @@ export function listPapers(teacherId: number): PaperListItem[] {
      ORDER BY p.updated_at DESC, p.id DESC`,
     teacherId,
   );
-  return rows.map(toListItem);
+  const usageRows = all<{
+    paper_id: number;
+    exam_id: number;
+    version: number;
+    title: string;
+    status: PaperUsageLink['examStatus'];
+    created_at: string;
+  }>(
+    `SELECT pu.paper_id, pu.exam_id, pv.version, e.title, e.status, pu.created_at
+     FROM paper_usages pu
+     JOIN paper_versions pv ON pv.id = pu.paper_version_id
+     JOIN exams e ON e.id = pu.exam_id
+     WHERE pu.teacher_id = ?
+     ORDER BY pu.created_at DESC, pu.exam_id DESC`,
+    teacherId,
+  );
+  const usages = new Map<number, PaperUsageLink[]>();
+  for (const row of usageRows) {
+    const list = usages.get(row.paper_id) ?? [];
+    list.push({
+      examId: row.exam_id,
+      examTitle: row.title,
+      examStatus: row.status,
+      version: row.version,
+      createdAt: row.created_at,
+    });
+    usages.set(row.paper_id, list);
+  }
+  return rows.map((row) => toListItem(row, usages.get(row.id) ?? []));
 }
 
 export function getPaperDetail(teacherId: number, paperId: number): PaperDetail {

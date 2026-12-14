@@ -117,6 +117,7 @@ try {
   await call('POST', `/teacher/exams/${exam.id}/publish`, { audience: { type: 'school' } });
   const paperList = await call('GET', '/teacher/papers');
   check('发布自动沉淀试卷资产', paperList.total === 1, `total=${paperList.total}`);
+  check('列表带出使用考试', paperList.papers[0]?.usages?.[0]?.examId === exam.id);
   const paperId = paperList.papers[0]?.id;
   check('资产版本为 v1 且 32 题', paperList.papers[0]?.currentVersion === 1 && paperList.papers[0]?.questionCount === 32);
   const asset = await call('GET', `/teacher/papers/${paperId}`);
@@ -127,7 +128,7 @@ try {
   const copyDetail = await call('GET', `/teacher/exams/${copyResult.examId}`);
   check('从试卷资产新建考试并固定版本', copyDetail.questions.length === 32 && copyDetail.paper?.version === 1);
   const assetAfter = await call('GET', `/teacher/papers/${paperId}`);
-  check('资产使用记录包含两场考试', assetAfter.usageCount === 2, `usage=${assetAfter.usageCount}`);
+  check('资产使用记录包含两场考试', assetAfter.usageCount === 2 && assetAfter.usages.length === 2, `usage=${assetAfter.usageCount}`);
 
   // 回归：模板格式（【题型】）仍然可用
   const legacyExam = await call('POST', '/teacher/exams', { title: '模板格式回归' });

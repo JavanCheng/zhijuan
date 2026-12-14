@@ -1,7 +1,7 @@
 import { memo, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Upload } from 'antd';
 import { PictureOutlined } from '@ant-design/icons';
-import type { AnswerSpec, QuestionTeacher } from '../../../shared/types';
+import type { AnswerSpec, Option, QuestionTeacher } from '../../../shared/types';
 import { patch } from '../../api';
 import { TypeTag } from '../../ui';
 import { IMAGE_ACCEPT, uploadQuestionImage } from './image-upload';
@@ -35,8 +35,20 @@ const EditableHtml = memo(function EditableHtml({ label, initial, target, onPast
   </div>;
 });
 
-export function QuestionEditor({ question, onCancel, onSaved }: {
-  question: QuestionTeacher; onCancel: () => void; onSaved: (question: QuestionTeacher) => void;
+export interface QuestionEditDraft {
+  stemHtml: string;
+  explanationHtml: string | null;
+  score: number;
+  options: Option[];
+  answer: AnswerSpec;
+}
+
+export function QuestionEditor({ question, onCancel, onSaved, onSave }: {
+  question: QuestionTeacher;
+  onCancel: () => void;
+  onSaved: (question: QuestionTeacher) => void;
+  /** 外部编辑器可自行保存；不提供时回写考试题目接口。 */
+  onSave?: (draft: QuestionEditDraft) => Promise<QuestionTeacher>;
 }) {
   const stem = useRef<HTMLDivElement>(null);
   const explanation = useRef<HTMLDivElement>(null);
@@ -112,10 +124,11 @@ export function QuestionEditor({ question, onCancel, onSaved }: {
     setError('');
     setSaving(true);
     try {
-      const result = await patch<{ ok: true; question: QuestionTeacher }>(`/api/teacher/questions/${question.id}`, {
-        stemHtml, explanationHtml: explanationHtml || null, score, options, answer,
-      });
-      onSaved(result.question);
+      const draft: QuestionEditDraft = { stemHtml, explanationHtml: explanationHtml || null, score, options, answer };
+      const result = onSave
+        ? await onSave(draft)
+        : (await patch<{ ok: true; question: QuestionTeacher }>(`/api/teacher/questions/${question.id}`, draft)).question;
+      onSaved(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存题目失败，请重试。');
     } finally {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Checkbox, Image, Input, InputNumber, Modal, Radio, Select, Upload } from 'antd';
 import { DeleteOutlined, PictureOutlined, PlusOutlined } from '@ant-design/icons';
-import type { AnswerSpec, Option, QuestionTeacher, QuestionType } from '../../../shared/types';
+import type { AnswerSpec, CodeSpec, Option, QuestionTeacher, QuestionType } from '../../../shared/types';
 import { post } from '../../api';
 import { TypeTag } from '../../ui';
 import { IMAGE_ACCEPT, uploadQuestionImage } from './image-upload';
@@ -41,14 +41,29 @@ function isChoice(type: QuestionType): boolean {
   return type === 'single' || type === 'multiple';
 }
 
+export interface QuestionCreateDraft {
+  type: QuestionType;
+  stemHtml: string;
+  score: number;
+  options: Option[];
+  answer: AnswerSpec;
+  explanationHtml: string | null;
+  codeSpec: CodeSpec | null;
+  testCases: [];
+  sectionIndex: null;
+}
+
 export function QuestionCreator({
   examId,
   onCancel,
   onCreated,
+  onCreate,
 }: {
-  examId: number;
+  examId?: number;
   onCancel: () => void;
   onCreated: (question: QuestionTeacher) => void;
+  /** 外部编辑器可自行创建；不提供时提交到考试题目接口。 */
+  onCreate?: (draft: QuestionCreateDraft) => Promise<QuestionTeacher>;
 }) {
   const [type, setType] = useState<QuestionType>('single');
   const [score, setScore] = useState<number | null>(5);
@@ -143,7 +158,7 @@ export function QuestionCreator({
 
     setSaving(true);
     try {
-      const result = await post<{ ok: true; question: QuestionTeacher }>(`/api/teacher/exams/${examId}/questions`, {
+      const draft: QuestionCreateDraft = {
         type,
         stemHtml: `${textToHtml(stem)}${images.map((url) => `<p><img src="${escapeHtml(url)}" alt="题目图片" /></p>`).join('')}`,
         score,
@@ -153,8 +168,11 @@ export function QuestionCreator({
         codeSpec,
         testCases: [],
         sectionIndex: null,
-      });
-      onCreated(result.question);
+      };
+      const question = onCreate
+        ? await onCreate(draft)
+        : (await post<{ ok: true; question: QuestionTeacher }>(`/api/teacher/exams/${examId}/questions`, draft)).question;
+      onCreated(question);
     } catch (err) {
       setError(err instanceof Error ? err.message : '新增题目失败，请重试。');
     } finally {
