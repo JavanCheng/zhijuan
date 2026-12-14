@@ -15,6 +15,7 @@ import {
 import type { TableProps } from 'antd';
 import {
   ArrowLeftOutlined,
+  BarChartOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
@@ -362,6 +363,9 @@ export function TeacherGrading() {
         }
         extra={
           <>
+            <Button icon={<BarChartOutlined />} onClick={() => navigate(`/teacher/analytics?examId=${examId}`)}>
+              学情分析
+            </Button>
             {exam.status === 'published' ? <Button loading={busy} onClick={endExam}>结束考试</Button> : null}
             <Button
               type={exam.resultsPublished ? 'default' : 'primary'}

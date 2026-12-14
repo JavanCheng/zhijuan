@@ -170,13 +170,14 @@ if (@($meta.classes).Count -lt 1) { throw '班级数据缺失' }
 if (@($meta.students).Count -lt 2) { throw '学生数据缺失' }
 Write-Host "   班级 $($meta.classes.Count) 个 / 学生 $($meta.students.Count) 人"
 $an = Api 'Get' "/api/teacher/analytics?examId=$($exam.id)" $null $tea
-if ($an.kpi.participants -ne 2) { throw "学情看板参评人数异常：$($an.kpi.participants)" }
+if ($an.kpi.graded -ne 2) { throw "学情看板已评人数异常：$($an.kpi.graded)" }
+if ($an.attendance.expected -lt 2 -or $an.attendance.submitted -ne 2) { throw "学情看板应考 / 已交异常：$($an.attendance.expected) / $($an.attendance.submitted)" }
 if (@($an.questions).Count -ne $page.questions.Count) { throw '学情看板题目数量异常' }
 $classId = $meta.students | Where-Object { $_.id -eq $stu.user.id } | Select-Object -ExpandProperty classId
 $anClass = Api 'Get' "/api/teacher/analytics?examId=$($exam.id)&classIds=$classId" $null $tea
-if ($anClass.kpi.participants -ne 2) { throw "班级筛选后参评人数异常：$($anClass.kpi.participants)" }
+if ($anClass.kpi.graded -ne 2) { throw "班级筛选后已评人数异常：$($anClass.kpi.graded)" }
 $profile = Api 'Get' "/api/teacher/students/$($stu.user.id)/profile" $null $tea
 if (@($profile.exams).Count -lt 1) { throw '学生画像缺少考试记录' }
-Write-Host "   学情看板参评 $($an.kpi.participants) 人，平均分 $($an.kpi.avg)，班级筛选正常，学生画像 $($profile.exams.Count) 场"
+Write-Host "   学情看板应考 $($an.attendance.expected) 人 / 已评 $($an.kpi.graded) 人，平均分 $($an.kpi.avg)，班级筛选正常，学生画像 $($profile.exams.Count) 场"
 
 Write-Host "`n冒烟测试通过：examId=$($exam.id) submissionId=$($page.submission.id) 错误卷 submissionId=$($page2.submission.id)" -ForegroundColor Green

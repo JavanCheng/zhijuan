@@ -2,9 +2,11 @@ import './analytics.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Alert,
   App as AntApp,
   Button,
   Progress,
+  Segmented,
   Select,
   Skeleton,
   Table,
@@ -16,8 +18,8 @@ import {
   BarChartOutlined,
   CheckCircleOutlined,
   DownloadOutlined,
-  EyeOutlined,
   FallOutlined,
+  FileTextOutlined,
   ReloadOutlined,
   RiseOutlined,
   StarOutlined,
@@ -27,15 +29,17 @@ import {
 } from '@ant-design/icons';
 import { api } from '../../api';
 import type {
+  AnalyticsExamOption,
   AnalyticsMeta,
   AnalyticsPayload,
   ClassAnalytics,
+  ExamRosterRow,
   QuestionAnalytics,
   StudentAnalytics,
 } from '../../../shared/types';
-import { QUESTION_TYPE_LABEL } from '../../../shared/types';
 import {
   EmptyState,
+  ExamStatusTag,
   Page,
   PageHeader,
   Panel,
@@ -44,12 +48,30 @@ import {
   TableSurface,
   TypeTag,
 } from '../../ui';
-import { scoreText } from '../../format';
+import { formatDate, scoreText, typeLabel } from '../../format';
 import { CHART_COLORS, Chart, axisLabel, chartTooltip, splitLine } from '../../charts/Chart';
+import { QuestionAnalyticsDrawer } from './QuestionAnalyticsDrawer';
 import { StudentProfileDrawer } from './StudentProfileDrawer';
 import { filteredAnalyticsCsv } from './analytics-csv';
 
 const { Text } = Typography;
+
+type TabKey = 'overview' | 'classes' | 'students' | 'questions';
+type StudentView = 'all' | 'attention' | 'belowPass' | 'review' | 'unsubmitted';
+
+interface InsightAction {
+  label: string;
+  onClick: () => void;
+}
+
+interface Insight {
+  key: string;
+  icon: ReactNode;
+  text: ReactNode;
+  action?: InsightAction;
+}
+
+type RosterRow = ExamRosterRow & { graded: StudentAnalytics | null; rate: number | null };
 
 const BUCKET_COLORS = ['var(--ui-status-danger-accent)', 'var(--ui-status-warning-accent)', 'var(--ui-content-secondary)', 'var(--ui-status-info-accent)', 'var(--ui-status-success-accent)'];
 
@@ -61,6 +83,15 @@ const parseIds = (value: string | null): number[] =>
     .map((item) => Number(item))
     .filter((item) => Number.isInteger(item) && item > 0);
 
+const TAB_KEYS: TabKey[] = ['overview', 'classes', 'students', 'questions'];
+const STUDENT_VIEWS: Array<{ label: string; value: StudentView }> = [
+  { label: '全部', value: 'all' },
+  { label: '需关注', value: 'attention' },
+  { label: '低于及格', value: 'belowPass' },
+  { label: '待校准', value: 'review' },
+  { label: '未交', value: 'unsubmitted' },
+];
+
 function rateColor(rate: number, kind: 'accent' | 'text' = 'accent'): string {
   if (rate >= 85) return `var(--ui-status-success-${kind})`;
   if (rate >= 70) return `var(--ui-status-info-${kind})`;
@@ -68,32 +99,73 @@ function rateColor(rate: number, kind: 'accent' | 'text' = 'accent'): string {
   return `var(--ui-status-danger-${kind})`;
 }
 
-function rankBadge(rank: number) {
-  return <span className={`rank-badge ${rank <= 3 ? 'is-top' : ''}`}>{rank}</span>;
+function rosterRate(row: RosterRow): number | null {
+  return row.graded && row.graded.totalScore > 0 ? percent(row.graded.score, row.graded.totalScore) : null;
 }
 
-function buildInsights(data: AnalyticsPayload): Array<{ icon: ReactNode; text: string }> {
-  const items: Array<{ icon: ReactNode; text: string }> = [];
-  const classes = data.classes.filter((item) => item.participants > 0);
-  if (classes.length > 1) {
-    const sorted = [...classes].sort((a, b) => b.avg - a.avg);
-    const best = sorted[0];
-    const worst = sorted[sorted.length - 1];
-    const gap = Math.round((best.avg - worst.avg) * 10) / 10;
+function attentionLevel(row: RosterRow): number {
+  if (row.status === 'not_started' || row.status === 'discarded') return 0;
+  if (row.status === 'in_progress' || row.status === 'submitted' || row.status === 'grading') return 1;
+  if (row.graded && row.graded.needsReview > 0) return 2;
+  if (row.graded && rosterRate(row) != null && (rosterRate(row) as number) < 60) return 3;
+  return 4;
+}
+
+function examOptionLabel(exam: AnalyticsExamOption): string {
+  const date = (exam.startAt ?? exam.createdAt).slice(0, 10);
+  const state = exam.status === 'closed' ? '已结束' : '进行中';
+  return `${exam.title} · ${state} · ${date} · 已评 ${exam.gradedCount} 人`;
+}
+
+function buildInsights(
+  data: AnalyticsPayload,
+  actions: {
+    openQuestion: (id: number) => void;
+    goGrading: (queue?: string) => void;
+    openStudents: (view: StudentView) => void;
+    goClasses: () => void;
+  },
+): Insight[] {
+  if (data.kpi.graded === 0) return [];
+  const items: Insight[] = [];
+  const weak = [...data.questions].sort((a, b) => a.scoreRate - b.scoreRate || a.seq - b.seq)[0];
+  if (weak) {
+    const wrong = weak.optionStats
+      ?.filter((option) => !option.correct && option.count > 0)
+      .sort((a, b) => b.count - a.count)[0];
+    const detail = wrong
+      ? `；错选 ${wrong.key} 的人最多（${wrong.count} 人）`
+      : weak.unanswered > 0
+        ? `；${weak.unanswered} 人未作答`
+        : '';
     items.push({
-      icon: <TrophyOutlined />,
-      text: `${best.name} 平均分最高（${scoreText(best.avg)} 分），与最低的 ${worst.name} 相差 ${gap} 分，可结合班级对比页定位差距。`,
+      key: 'weak-question',
+      icon: <WarningOutlined />,
+      text: `第 ${weak.seq} 题（${typeLabel(weak.type)}）得分率 ${weak.scoreRate}%${detail}，建议优先讲评。`,
+      action: { label: `看第 ${weak.seq} 题`, onClick: () => actions.openQuestion(weak.id) },
     });
   }
 
-  const weak = [...data.questions].sort((a, b) => a.scoreRate - b.scoreRate)[0];
-  if (weak) {
+  const attendance = data.attendance;
+  const normalPending = Math.max(0, attendance.grading - attendance.failed);
+  const pendingParts: string[] = [];
+  if (attendance.failed > 0) pendingParts.push(`${attendance.failed} 份评分异常`);
+  if (normalPending > 0) pendingParts.push(`${normalPending} 份待批改`);
+  if (attendance.needsReview > 0) pendingParts.push(`${attendance.needsReview} 份答卷待校准`);
+  if (attendance.inProgress > 0) pendingParts.push(`${attendance.inProgress} 人作答中`);
+  if (attendance.unsubmitted > 0) pendingParts.push(`${attendance.unsubmitted} 人未交`);
+  if (pendingParts.length) {
+    let action: InsightAction;
+    if (attendance.failed > 0) action = { label: '处理评分异常', onClick: () => actions.goGrading('failed') };
+    else if (attendance.needsReview > 0) action = { label: '去校准', onClick: () => actions.goGrading('review') };
+    else if (attendance.grading > 0) action = { label: '去批改台', onClick: () => actions.goGrading() };
+    else if (attendance.unsubmitted > 0) action = { label: '查看未交', onClick: () => actions.openStudents('unsubmitted') };
+    else action = { label: '查看名单', onClick: () => actions.openStudents('attention') };
     items.push({
-      icon: <WarningOutlined />,
-      text:
-        weak.scoreRate < 75
-          ? `第 ${weak.seq} 题（${QUESTION_TYPE_LABEL[weak.type]}）得分率仅 ${weak.scoreRate}%，是本次最需要讲评的题目。`
-          : `第 ${weak.seq} 题得分率最低（${weak.scoreRate}%），整体掌握仍然较好，可做针对性巩固。`,
+      key: 'pending',
+      icon: <CheckCircleOutlined />,
+      text: `还有 ${pendingParts.join('、')}；成绩统计只包含已评答卷。`,
+      action,
     });
   }
 
@@ -102,30 +174,86 @@ function buildInsights(data: AnalyticsPayload): Array<{ icon: ReactNode; text: s
     const previous = data.trend[data.trend.length - 2];
     const delta = Math.round((current.avg - previous.avg) * 10) / 10;
     items.push({
+      key: 'trend',
       icon: delta >= 0 ? <RiseOutlined /> : <FallOutlined />,
-      text: `与上一场相比，平均得分率${delta >= 0 ? '提升' : '下降'} ${Math.abs(delta)} 个百分点（${previous.avg}% → ${current.avg}%）。`,
+      text: `与上一场相比，平均得分率${delta > 0 ? `提升 ${delta}` : delta < 0 ? `下降 ${Math.abs(delta)}` : '持平'}${delta !== 0 ? ' 个百分点' : ''}。`,
     });
-  } else if (data.kpi.submitRate < 100) {
+  }
+
+  const classes = data.classes.filter((item) => item.graded > 0).sort((a, b) => b.avg - a.avg);
+  if (classes.length > 1) {
+    const best = classes[0];
+    const worst = classes[classes.length - 1];
     items.push({
-      icon: <TeamOutlined />,
-      text: `当前有 ${data.kpi.participants} 人纳入统计，尚未评分的答卷不会计入这些图表。`,
+      key: 'class-gap',
+      icon: <TrophyOutlined />,
+      text: `${best.name} 平均分最高（${scoreText(best.avg)} 分），${worst.name} 最低（${scoreText(worst.avg)} 分），相差 ${scoreText(best.avg - worst.avg)} 分。`,
+      action: { label: '看班级对比', onClick: actions.goClasses },
     });
   }
 
   if (!items.length) {
     items.push({
+      key: 'summary',
       icon: <CheckCircleOutlined />,
-      text: `本次共 ${data.kpi.participants} 人参考，平均得分率 ${percent(data.kpi.avg, data.exam.totalScore)}%，可在班级对比与学生对比中继续下钻。`,
+      text: `本场已评 ${data.kpi.graded} 人，平均得分率 ${percent(data.kpi.avg, data.exam.totalScore)}%。`,
     });
   }
   return items.slice(0, 3);
+}
+
+function rosterStatusTag(row: ExamRosterRow) {
+  if (row.status === 'not_started') return <Pill tone="gray">未开始</Pill>;
+  if (row.status === 'discarded') return <Pill tone="gray">未收卷</Pill>;
+  if (row.gradingFailed) return <Pill tone="red">评分异常</Pill>;
+  if (row.status === 'graded') {
+    return row.needsReview > 0
+      ? <Pill tone="amber">已评 · 待校准</Pill>
+      : <Pill tone="green">已评分</Pill>;
+  }
+  if (row.status === 'submitted') return <Pill tone="amber">待批改</Pill>;
+  if (row.status === 'grading') return <Pill tone="blue">自动评分中</Pill>;
+  return <Pill tone="gray">作答中</Pill>;
+}
+
+function AttendanceSegment({
+  label,
+  value,
+  hint,
+  tone,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  hint?: string;
+  tone?: 'warning' | 'danger' | 'success';
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </>
+  );
+  const className = `attendance-stat${tone ? ` is-${tone}` : ''}${onClick ? ' is-action' : ''}`;
+  return onClick ? (
+    <button type="button" className={className} title={hint} onClick={onClick}>{content}</button>
+  ) : (
+    <span className={className} title={hint}>{content}</span>
+  );
 }
 
 export function TeacherAnalytics() {
   const navigate = useNavigate();
   const { message } = AntApp.useApp();
   const [searchParams, setSearchParams] = useSearchParams();
-  const queryString = searchParams.toString();
+  const query = useMemo(() => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('tab');
+    return next.toString();
+  }, [searchParams]);
+  const latestSearch = useRef(searchParams);
+  latestSearch.current = searchParams;
 
   const [meta, setMeta] = useState<AnalyticsMeta | null>(null);
   const [data, setData] = useState<AnalyticsPayload | null>(null);
@@ -134,12 +262,17 @@ export function TeacherAnalytics() {
   const [loading, setLoading] = useState(true);
   const [metaFailed, setMetaFailed] = useState(false);
   const [dataFailed, setDataFailed] = useState(false);
-  const [tab, setTab] = useState('overview');
   const [refreshKey, setRefreshKey] = useState(0);
   const [profileId, setProfileId] = useState<number | null>(null);
+  const [questionId, setQuestionId] = useState<number | null>(null);
+  const tabsAnchorRef = useRef<HTMLDivElement>(null);
+  const [studentView, setStudentView] = useState<StudentView>('all');
 
   const classIds = useMemo(() => parseIds(searchParams.get('classIds')), [searchParams]);
   const studentIds = useMemo(() => parseIds(searchParams.get('studentIds')), [searchParams]);
+  const rawTab = searchParams.get('tab');
+  const tab: TabKey = TAB_KEYS.includes(rawTab as TabKey) ? rawTab as TabKey : 'overview';
+  const selectedExamId = Number(searchParams.get('examId')) || data?.exam.id || meta?.exams[0]?.id;
 
   useEffect(() => {
     let alive = true;
@@ -154,9 +287,7 @@ export function TeacherAnalytics() {
         setMetaFailed(true);
         void message.error({ key: 'teacher-analytics-meta-load', content: err instanceof Error ? err.message : '加载失败' });
       });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [refreshKey, message]);
 
   useEffect(() => {
@@ -166,22 +297,43 @@ export function TeacherAnalytics() {
       return;
     }
     let alive = true;
-    // 没有 examId 时先用第一场考试作为默认值发请求；否则会先请求一次无 examId 的分析，
-    // 回填 URL 后 effect 再请求一次，首页打开就白白多跑一遍重查询。
-    const requested = new URLSearchParams(searchParams);
-    if (!requested.get('examId') && meta.exams[0]) requested.set('examId', String(meta.exams[0].id));
-    const requestedQuery = requested.toString();
-    const fetchKey = `${requestedQuery}|${refreshKey}`;
+    const requested = new URLSearchParams(query);
+    if (!requested.get('examId')) {
+      const fallback = meta.exams.find((exam) => exam.gradedCount > 0) ?? meta.exams[0];
+      requested.set('examId', String(fallback.id));
+    }
+    const fetchKey = `${requested.toString()}|${refreshKey}`;
     if (lastFetchKey.current === fetchKey) return;
     setLoading(true);
-    api<AnalyticsPayload>(`/api/teacher/analytics${requestedQuery ? `?${requestedQuery}` : ''}`)
+    api<AnalyticsPayload>(`/api/teacher/analytics${requested.toString() ? `?${requested.toString()}` : ''}`)
       .then((result) => {
         if (!alive) return;
         lastFetchKey.current = fetchKey;
         setData(result);
-        setDataQuery(requestedQuery);
+        setDataQuery(requested.toString());
         setDataFailed(false);
-        if (!searchParams.get('examId')) setSearchParams(requested, { replace: true });
+
+        // 把服务端裁剪后的筛选值写回 URL：无效的班级 / 学生选择不会留下空表。
+        const current = latestSearch.current;
+        const next = new URLSearchParams(current);
+        let changed = false;
+        if (!next.get('examId')) {
+          next.set('examId', requested.get('examId') ?? String(result.exam.id));
+          changed = true;
+        }
+        const classValue = result.filters.classIds.join(',');
+        if ((next.get('classIds') ?? '') !== classValue) {
+          if (classValue) next.set('classIds', classValue);
+          else next.delete('classIds');
+          changed = true;
+        }
+        const studentValue = result.filters.studentIds.join(',');
+        if ((next.get('studentIds') ?? '') !== studentValue) {
+          if (studentValue) next.set('studentIds', studentValue);
+          else next.delete('studentIds');
+          changed = true;
+        }
+        if (changed) setSearchParams(next, { replace: true });
       })
       .catch((err) => {
         if (!alive) return;
@@ -191,12 +343,8 @@ export function TeacherAnalytics() {
       .finally(() => {
         if (alive) setLoading(false);
       });
-    return () => {
-      alive = false;
-    };
-    // searchParams 由 queryString 代表；setSearchParams 用于回填默认考试
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta, queryString, refreshKey, message]);
+    return () => { alive = false; };
+  }, [meta, query, refreshKey, message, setSearchParams]);
 
   const updateQuery = useCallback(
     (patch: Record<string, string | null>) => {
@@ -210,8 +358,32 @@ export function TeacherAnalytics() {
     [searchParams, setSearchParams],
   );
 
+  const revealTabContent = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const anchor = tabsAnchorRef.current;
+      if (!anchor) return;
+      const topbar = document.querySelector<HTMLElement>('.app-topbar');
+      const filterBar = document.querySelector<HTMLElement>('.filter-bar');
+      const offset = (topbar?.getBoundingClientRect().height ?? 0) + (filterBar?.getBoundingClientRect().height ?? 0) + 12;
+      const top = anchor.getBoundingClientRect().top + window.scrollY - offset;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    });
+  }, []);
+
+  const changeTab = useCallback((next: TabKey, reveal = false) => {
+    updateQuery({ tab: next === 'overview' ? null : next });
+    if (reveal) revealTabContent();
+  }, [updateQuery, revealTabContent]);
+
   function changeExam(examId: number) {
-    updateQuery({ examId: String(examId) });
+    const next = new URLSearchParams(searchParams);
+    next.set('examId', String(examId));
+    next.delete('classIds');
+    next.delete('studentIds');
+    setSearchParams(next, { replace: true });
+    setStudentView('all');
+    setQuestionId(null);
+    setProfileId(null);
   }
 
   function changeClasses(ids: number[]) {
@@ -219,7 +391,7 @@ export function TeacherAnalytics() {
     if (ids.length) next.set('classIds', ids.join(','));
     else next.delete('classIds');
     const allowed = new Set(
-      (meta?.students ?? [])
+      (data?.scope.students ?? meta?.students ?? [])
         .filter((student) => !ids.length || (student.classId != null && ids.includes(student.classId)))
         .map((student) => student.id),
     );
@@ -233,24 +405,86 @@ export function TeacherAnalytics() {
     updateQuery({ studentIds: ids.length ? ids.join(',') : null });
   }
 
-  function resetFilters() {
-    setSearchParams(new URLSearchParams(), { replace: true });
+  function clearFilters() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('classIds');
+    next.delete('studentIds');
+    setSearchParams(next, { replace: true });
+    setStudentView('all');
   }
 
+  const scopeClasses = useMemo(
+    () => data?.scope.classes ?? (meta?.classes ?? []).map((item) => ({ id: item.id, name: item.name, expected: item.studentCount })),
+    [data, meta],
+  );
+  const scopeStudents = useMemo(() => data?.scope.students ?? meta?.students ?? [], [data, meta]);
+
   const studentGroups = useMemo(() => {
-    const groups = classIds.length ? (meta?.classes ?? []).filter((item) => classIds.includes(item.id)) : (meta?.classes ?? []);
-    return groups
-      .map((item) => ({
-        label: item.name,
-        options: (meta?.students ?? [])
-          .filter((student) => student.classId === item.id)
-          .map((student) => ({
-            value: student.id,
-            label: `${student.name}（${student.studentNo || '—'}）`,
-          })),
-      }))
-      .filter((group) => group.options.length > 0);
-  }, [meta, classIds]);
+    const groups = new Map<string, { label: string; options: Array<{ value: number; label: string }> }>();
+    const allowedClasses = new Set(classIds);
+    for (const student of scopeStudents) {
+      if (allowedClasses.size && (student.classId == null || !allowedClasses.has(student.classId))) continue;
+      const key = student.classId == null ? 'unassigned' : String(student.classId);
+      const group = groups.get(key) ?? { label: student.className ?? '未分班', options: [] };
+      group.options.push({ value: student.id, label: `${student.name}（${student.studentNo || '—'}）` });
+      groups.set(key, group);
+    }
+    return [...groups.values()].filter((group) => group.options.length > 0);
+  }, [scopeStudents, classIds]);
+
+  const studentRows = useMemo<RosterRow[]>(() => {
+    if (!data) return [];
+    const graded = new Map(data.students.map((student) => [student.id, student]));
+    return data.roster
+      .map((row) => {
+        const item = graded.get(row.studentId) ?? null;
+        const merged = { ...row, graded: item } as RosterRow;
+        merged.rate = rosterRate(merged);
+        return merged;
+      })
+      .sort((a, b) => attentionLevel(a) - attentionLevel(b)
+        || (a.className ?? '').localeCompare(b.className ?? '', 'zh-CN')
+        || a.studentNo.localeCompare(b.studentNo, 'zh-CN')
+        || a.studentId - b.studentId);
+  }, [data]);
+
+  const studentViewCounts = useMemo(() => ({
+    all: studentRows.length,
+    attention: studentRows.filter((row) => attentionLevel(row) < 4).length,
+    belowPass: studentRows.filter((row) => row.rate != null && row.rate < 60).length,
+    review: studentRows.filter((row) => (row.graded?.needsReview ?? 0) > 0).length,
+    unsubmitted: studentRows.filter((row) => row.status === 'not_started' || row.status === 'discarded').length,
+  }), [studentRows]);
+
+  const visibleStudents = useMemo(() => {
+    if (studentView === 'all') return studentRows;
+    if (studentView === 'attention') return studentRows.filter((row) => attentionLevel(row) < 4);
+    if (studentView === 'belowPass') return studentRows.filter((row) => row.rate != null && row.rate < 60);
+    if (studentView === 'review') return studentRows.filter((row) => (row.graded?.needsReview ?? 0) > 0);
+    return studentRows.filter((row) => row.status === 'not_started' || row.status === 'discarded');
+  }, [studentRows, studentView]);
+
+  const compareStudents = useMemo(() => {
+    if (!data) return [];
+    const selected = new Set(studentIds);
+    return data.students
+      .filter((student) => selected.has(student.id))
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, 8);
+  }, [data, studentIds]);
+
+  const selectedGradedCount = useMemo(() => {
+    if (!data) return 0;
+    const selected = new Set(studentIds);
+    return data.students.filter((student) => selected.has(student.id)).length;
+  }, [data, studentIds]);
+
+  const weakQuestions = useMemo(
+    () => [...(data?.questions ?? [])].sort((a, b) => a.scoreRate - b.scoreRate || a.seq - b.seq).slice(0, 6),
+    [data],
+  );
+  const selectedQuestionIndex = data && questionId != null ? data.questions.findIndex((question) => question.id === questionId) : -1;
+  const selectedQuestion = selectedQuestionIndex >= 0 ? data!.questions[selectedQuestionIndex] : null;
 
   const distributionOption = useMemo(() => {
     const distribution = data?.distribution ?? [];
@@ -490,6 +724,53 @@ export function TeacherAnalytics() {
     };
   }, [data]);
 
+  const classTrendOption = useMemo(() => {
+    const trend = data?.trend ?? [];
+    const series = (data?.classTrend ?? [])
+      .filter((item) => item.points.length > 0)
+      .map((item, index) => {
+        const byExam = new Map(item.points.map((point) => [point.examId, point.avg]));
+        return {
+          name: item.name,
+          type: 'line',
+          smooth: true,
+          connectNulls: true,
+          symbolSize: 5,
+          data: trend.map((point) => byExam.get(point.examId) ?? null),
+          lineStyle: { width: 2, color: CHART_COLORS[index % CHART_COLORS.length] },
+          itemStyle: { color: CHART_COLORS[index % CHART_COLORS.length] },
+        };
+      });
+    return {
+      grid: { left: 10, right: 16, top: 36, bottom: 4, containLabel: true },
+      tooltip: { ...chartTooltip, trigger: 'axis', valueFormatter: (value: number) => `${value}%` },
+      legend: {
+        top: 0,
+        right: 0,
+        type: 'scroll',
+        itemWidth: 14,
+        itemHeight: 8,
+        textStyle: { color: 'var(--ui-content-secondary)', fontSize: 11 },
+      },
+      xAxis: {
+        type: 'category',
+        data: trend.map((item) => shortTitle(item.title)),
+        boundaryGap: false,
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: 'var(--ui-border-default)' } },
+        axisLabel: axisLabel({ interval: 0, rotate: trend.length > 4 ? 18 : 0 }),
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: 100,
+        axisLabel: axisLabel({ formatter: '{value}%' }),
+        splitLine: splitLine(),
+      },
+      series,
+    };
+  }, [data]);
+
   const questionRateOption = useMemo(() => {
     const questions = data?.questions ?? [];
     return {
@@ -535,45 +816,6 @@ export function TeacherAnalytics() {
     };
   }, [data]);
 
-  const typeRadarOption = useMemo(() => {
-    const items = data?.typeSummary ?? [];
-    return {
-      tooltip: { ...chartTooltip, valueFormatter: (value: number) => `${value}%` },
-      radar: {
-        center: ['50%', '54%'],
-        radius: '62%',
-        indicator: items.map((item) => ({ name: item.label, max: 100 })),
-        axisName: { color: 'var(--ui-content-secondary)', fontSize: 11.5 },
-        splitLine: { lineStyle: { color: 'var(--ui-border-default)' } },
-        splitArea: { areaStyle: { color: ['var(--ui-surface-subtle)', 'var(--ui-background-muted)'] } },
-        axisLine: { lineStyle: { color: 'var(--ui-border-default)' } },
-      },
-      series: [
-        {
-          type: 'radar',
-          symbolSize: 5,
-          data: [
-            {
-              name: '得分率',
-              value: items.map((item) => item.rate),
-              areaStyle: { color: 'var(--ui-status-info-bg)' },
-              lineStyle: { color: 'var(--ui-status-info-accent)', width: 2 },
-              itemStyle: { color: 'var(--ui-status-info-accent)' },
-            },
-          ],
-        },
-      ],
-    };
-  }, [data]);
-
-  const compareStudents = useMemo(() => {
-    const rows = [...(data?.students ?? [])].sort((a, b) => a.rank - b.rank);
-    if (rows.length <= 8) return rows;
-    if (studentIds.length) return rows.slice(0, 8);
-    const indexes = Array.from({ length: 8 }, (_, index) => Math.round((index * (rows.length - 1)) / 7));
-    return [...new Set(indexes)].map((index) => rows[index]).filter(Boolean);
-  }, [data, studentIds]);
-
   const studentScoreOption = useMemo(() => {
     return {
       grid: { left: 10, right: 54, top: 26, bottom: 4, containLabel: true },
@@ -600,10 +842,7 @@ export function TeacherAnalytics() {
             const color = CHART_COLORS[index % CHART_COLORS.length];
             return {
               value: student.score,
-              itemStyle: {
-                color,
-                borderRadius: [7, 7, 0, 0],
-              },
+              itemStyle: { color, borderRadius: [7, 7, 0, 0] },
             };
           }),
           label: { show: true, position: 'top', color: 'var(--ui-content-secondary)', fontSize: 10.5 },
@@ -661,12 +900,10 @@ export function TeacherAnalytics() {
     };
   }, [compareStudents, data]);
 
-  const insights = useMemo(() => (data ? buildInsights(data) : []), [data]);
-  const passCount = data ? Math.round((data.kpi.passRate / 100) * data.kpi.participants) : 0;
-  const excellentCount = data ? Math.round((data.kpi.excellentRate / 100) * data.kpi.participants) : 0;
+  const passCount = data?.kpi.passCount ?? 0;
+  const excellentCount = data?.kpi.excellentCount ?? 0;
   const avgScoreRate = data ? percent(data.kpi.avg, data.exam.totalScore) : 0;
-
-  const canExport = Boolean(data?.students.length && !loading && !dataFailed && dataQuery === queryString);
+  const canExport = Boolean(data?.roster.length && !loading && !dataFailed && dataQuery === query);
 
   function exportCsv() {
     if (!data || !canExport) return;
@@ -675,28 +912,38 @@ export function TeacherAnalytics() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${data.exam.title}-学情数据.csv`;
+    link.download = `${data.exam.title}-学情明细.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const studentColumns: TableProps<StudentAnalytics>['columns'] = [
-    {
-      title: '排名',
-      dataIndex: 'rank',
-      width: 62,
-      sorter: (a, b) => a.rank - b.rank,
-      defaultSortOrder: 'ascend',
-      render: (value: number) => rankBadge(value),
-    },
+  const goGrading = useCallback((queue?: string) => {
+    if (!data) return;
+    navigate(`/teacher/exam/${data.exam.id}/grading${queue ? `?queue=${queue}` : ''}`);
+  }, [data, navigate]);
+
+  const openStudents = useCallback((view: StudentView) => {
+    setStudentView(view);
+    updateQuery({ tab: 'students' });
+    revealTabContent();
+  }, [updateQuery, revealTabContent]);
+
+  const insights = useMemo(() => (data ? buildInsights(data, {
+    openQuestion: setQuestionId,
+    goGrading,
+    openStudents,
+    goClasses: () => changeTab('classes', true),
+  }) : []), [data, goGrading, openStudents, changeTab]);
+
+  const studentColumns: TableProps<RosterRow>['columns'] = [
     {
       title: '学生',
-      dataIndex: 'name',
+      dataIndex: 'studentName',
       width: 150,
       render: (_, row) => (
         <div className="leading-tight [overflow-wrap:anywhere]">
-          <div className="text-[13px] font-medium text-ui-primary">{row.name}</div>
-          <div className="text-[10.5px] text-ui-tertiary">{row.studentNo}</div>
+          <div className="text-[13px] font-medium text-ui-primary">{row.studentName}</div>
+          <div className="text-[10.5px] text-ui-tertiary">{row.studentNo || '—'}</div>
         </div>
       ),
     },
@@ -704,67 +951,56 @@ export function TeacherAnalytics() {
       title: '班级',
       dataIndex: 'className',
       width: 112,
-      render: (value: string | null) => (value ? <Pill tone="teal">{value}</Pill> : <Text type="secondary">—</Text>),
+      render: (value: string | null) => (value ? <Pill tone="teal">{value}</Pill> : <Text type="secondary">未分班</Text>),
     },
     {
-      title: '总分',
-      width: 112,
-      render: (_, row) => {
-        const rate = percent(row.score, row.totalScore);
-        return (
-          <span className="font-semibold tabular-nums" style={{ color: rateColor(rate, 'text') }}>
-            {scoreText(row.score)}
-            <span className="ml-1 text-[11px] font-normal text-ui-tertiary">/ {scoreText(row.totalScore)}</span>
-          </span>
-        );
-      },
+      title: '状态',
+      width: 132,
+      render: (_, row) => rosterStatusTag(row),
+    },
+    {
+      title: '得分',
+      width: 116,
+      sorter: (a, b) => (a.graded?.score ?? -1) - (b.graded?.score ?? -1),
+      render: (_, row) => row.graded ? (
+        <span className="font-semibold tabular-nums" style={{ color: rateColor(row.rate ?? 0, 'text') }}>
+          {scoreText(row.graded.score)}
+          <span className="ml-1 text-[11px] font-normal text-ui-tertiary">/ {scoreText(row.graded.totalScore)}</span>
+        </span>
+      ) : <Text type="secondary">—</Text>,
     },
     {
       title: '得分率',
-      width: 150,
-      render: (_, row) => {
-        const rate = percent(row.score, row.totalScore);
-        return (
-          <div className="flex items-center gap-2">
-            <Progress
-              percent={rate}
-              showInfo={false}
-              size="small"
-              strokeColor={rateColor(rate)}
-              trailColor="var(--ui-background-muted)"
-              style={{ margin: 0, width: 76 }}
-            />
-            <span className="tabular-nums text-[11.5px] text-ui-secondary">{rate}%</span>
-          </div>
-        );
-      },
-    },
-    {
-      title: '班级排名',
-      width: 96,
-      render: (_, row) => (
-        <span className="tabular-nums text-ui-secondary">
-          {row.classRank} / {row.classSize}
-        </span>
+      width: 154,
+      sorter: (a, b) => (a.rate ?? -1) - (b.rate ?? -1),
+      render: (_, row) => row.rate == null ? <Text type="secondary">—</Text> : (
+        <div className="flex items-center gap-2">
+          <Progress percent={row.rate} showInfo={false} size="small" strokeColor={rateColor(row.rate)} style={{ margin: 0, width: 76 }} trailColor="var(--ui-background-muted)" />
+          <span className="tabular-nums text-[11.5px] text-ui-secondary">{row.rate}%</span>
+        </div>
       ),
     },
     {
-      title: '待校准',
-      width: 90,
-      render: (_, row) =>
-        row.needsReview > 0 ? <Pill tone="amber">{row.needsReview} 题</Pill> : <Text type="secondary">—</Text>,
+      title: '班级排名',
+      width: 98,
+      sorter: (a, b) => (a.graded?.classRank ?? 9999) - (b.graded?.classRank ?? 9999),
+      render: (_, row) => row.graded ? <span className="tabular-nums text-ui-secondary">{row.graded.classRank} / {row.graded.classSize}</span> : <Text type="secondary">—</Text>,
+    },
+    {
+      title: '总排名',
+      width: 82,
+      sorter: (a, b) => (a.graded?.rank ?? 9999) - (b.graded?.rank ?? 9999),
+      render: (_, row) => row.graded ? <span className="tabular-nums text-ui-secondary">{row.graded.rank}</span> : <Text type="secondary">—</Text>,
     },
     {
       title: '操作',
-      width: 136,
+      width: 132,
       render: (_, row) => (
         <div className="student-row-actions" onClick={(event) => event.stopPropagation()}>
-          <Button size="small" type="link" icon={<EyeOutlined />} onClick={() => setProfileId(row.id)}>
-            画像
-          </Button>
-          <Button size="small" type="link" onClick={() => navigate(`/teacher/submission/${row.submissionId}`)}>
-            批改
-          </Button>
+          <Button size="small" type="link" onClick={() => setProfileId(row.studentId)}>画像</Button>
+          {row.graded ? (
+            <Button size="small" type="link" onClick={() => navigate(`/teacher/submission/${row.graded!.submissionId}`)}>批改</Button>
+          ) : null}
         </div>
       ),
     },
@@ -777,24 +1013,27 @@ export function TeacherAnalytics() {
       render: (value: string) => <span className="font-medium text-ui-primary [overflow-wrap:anywhere]">{value}</span>,
     },
     {
-      title: '参评 / 人数',
-      width: 110,
-      render: (_, row) => (
-        <span className="tabular-nums">
-          {row.participants} / {row.totalStudents}
-        </span>
-      ),
+      title: '已交 / 应考',
+      width: 124,
+      render: (_, row) => <span className="tabular-nums">{row.submitted} / {row.expected}</span>,
     },
-    { title: '平均分', width: 88, render: (_, row) => <span className="font-semibold tabular-nums">{scoreText(row.avg)}</span> },
-    { title: '最高', width: 72, render: (_, row) => <span className="tabular-nums text-[var(--ui-status-success-text)]">{scoreText(row.max)}</span> },
-    { title: '最低', width: 72, render: (_, row) => <span className="tabular-nums text-[var(--ui-status-danger-text)]">{scoreText(row.min)}</span> },
+    {
+      title: '已评',
+      width: 78,
+      render: (_, row) => <span className="tabular-nums">{row.graded}</span>,
+    },
+    {
+      title: '平均分',
+      width: 88,
+      render: (_, row) => <span className="font-semibold tabular-nums">{row.graded ? scoreText(row.avg) : '—'}</span>,
+    },
     {
       title: '及格率',
       width: 150,
       render: (_, row) => (
         <div className="flex items-center gap-2">
           <Progress percent={row.passRate} showInfo={false} size="small" strokeColor="var(--ui-status-success-accent)" style={{ margin: 0, width: 72 }} />
-          <span className="tabular-nums text-[11.5px]">{row.passRate}%</span>
+          <span className="tabular-nums text-[11.5px]">{row.graded ? `${row.passRate}%` : '—'}</span>
         </div>
       ),
     },
@@ -804,9 +1043,14 @@ export function TeacherAnalytics() {
       render: (_, row) => (
         <div className="flex items-center gap-2">
           <Progress percent={row.excellentRate} showInfo={false} size="small" strokeColor="var(--ui-status-warning-accent)" style={{ margin: 0, width: 72 }} />
-          <span className="tabular-nums text-[11.5px]">{row.excellentRate}%</span>
+          <span className="tabular-nums text-[11.5px]">{row.graded ? `${row.excellentRate}%` : '—'}</span>
         </div>
       ),
+    },
+    {
+      title: '待校准',
+      width: 88,
+      render: (_, row) => row.needsReview > 0 ? <Pill tone="amber">{row.needsReview} 人</Pill> : <Text type="secondary">—</Text>,
     },
     {
       title: '',
@@ -820,45 +1064,51 @@ export function TeacherAnalytics() {
   ];
 
   const questionColumns: TableProps<QuestionAnalytics>['columns'] = [
-    { title: '题号', dataIndex: 'seq', width: 64, render: (value: number) => <span className="font-semibold">第 {value} 题</span> },
+    {
+      title: '题号 / 大题',
+      dataIndex: 'seq',
+      width: 148,
+      render: (_, row) => (
+        <div className="leading-tight">
+          <div className="font-semibold">第 {row.seq} 题</div>
+          <div className="mt-1 text-[10.5px] text-ui-tertiary">{row.sectionTitle ?? '独立题目'}</div>
+        </div>
+      ),
+    },
     { title: '题型', dataIndex: 'type', width: 82, render: (_, row) => <TypeTag type={row.type} /> },
     { title: '满分', dataIndex: 'score', width: 70, render: (value: number) => scoreText(value) },
     { title: '平均分', dataIndex: 'avgScore', width: 80, render: (value: number) => <span className="font-semibold tabular-nums">{scoreText(value)}</span> },
     {
       title: '得分率',
       width: 190,
+      defaultSortOrder: 'ascend',
+      sorter: (a, b) => a.scoreRate - b.scoreRate,
       render: (_, row) => (
         <div className="flex items-center gap-2">
-          <Progress
-            percent={row.scoreRate}
-            showInfo={false}
-            size="small"
-            strokeColor={rateColor(row.scoreRate)}
-            style={{ margin: 0, width: 94 }}
-          />
-          <span className="tabular-nums text-[11.5px]" style={{ color: rateColor(row.scoreRate, 'text') }}>
-            {row.scoreRate}%
-          </span>
+          <Progress percent={row.scoreRate} showInfo={false} size="small" strokeColor={rateColor(row.scoreRate)} style={{ margin: 0, width: 94 }} />
+          <span className="tabular-nums text-[11.5px]" style={{ color: rateColor(row.scoreRate, 'text') }}>{row.scoreRate}%</span>
         </div>
       ),
     },
-    { title: '满分率', width: 82, render: (_, row) => <span className="tabular-nums">{row.fullRate}%</span> },
-    { title: '零分率', width: 82, render: (_, row) => <span className="tabular-nums">{row.zeroRate}%</span> },
+    { title: '满分率', dataIndex: 'fullRate', width: 82, sorter: (a, b) => a.fullRate - b.fullRate, render: (value: number) => <span className="tabular-nums">{value}%</span> },
+    { title: '零分率', dataIndex: 'zeroRate', width: 82, sorter: (a, b) => a.zeroRate - b.zeroRate, render: (value: number) => <span className="tabular-nums">{value}%</span> },
     {
-      title: '作答',
-      width: 86,
-      render: (_, row) => (
-        <span className="tabular-nums text-ui-secondary">
-          {row.answered} / {data?.kpi.participants ?? 0}
-        </span>
-      ),
+      title: '未作答',
+      width: 92,
+      sorter: (a, b) => a.unanswered - b.unanswered,
+      render: (_, row) => <span className="tabular-nums text-ui-secondary">{row.unanswered}</span>,
+    },
+    {
+      title: '',
+      width: 70,
+      render: (_, row) => <Button size="small" type="link" onClick={() => setQuestionId(row.id)}>查看</Button>,
     },
   ];
 
   if (!meta) {
     return (
       <Page className="teacher-layout-analytics">
-        <PageHeader title="学情看板" subtitle="按班级与学生维度汇总成绩、定位薄弱题目。" />
+        <PageHeader title="学情看板" subtitle="从应考名单到逐题分析，优先定位讲评重点和需要关注的学生。" />
         {metaFailed ? (
           <EmptyState title="学情看板暂不可用" action={<Button onClick={() => setRefreshKey((key) => key + 1)}>重试</Button>} />
         ) : (
@@ -876,57 +1126,48 @@ export function TeacherAnalytics() {
       <Page className="teacher-layout-analytics">
         <PageHeader
           title="学情看板"
-          subtitle="发布考试并产生学生提交后，这里会自动汇总成绩与图表。"
+          subtitle="先有一场已发布或已结束的考试，学生交卷并完成评分后，这里才会出现成绩与讲评建议。"
         />
         <EmptyState
           icon={<BarChartOutlined />}
           title="还没有可分析的考试"
-          description="先创建一场考试、录入题目并发布，学生提交后即可在学情看板查看班级与学生维度的图表。"
-          action={
-            <Button type="primary" onClick={() => navigate('/teacher')}>
-              去考试管理
-            </Button>
-          }
+          description="先从试卷库选择一份试卷创建考试，发布后学生作答，评分完成后即可查看本场学情。"
+          action={<Button type="primary" onClick={() => navigate('/teacher')}>去考试管理</Button>}
         />
       </Page>
     );
   }
 
-  const selectedExamId = Number(searchParams.get('examId')) || data?.exam.id || meta.exams[0]?.id;
-  const selectedStudents = data?.students ?? [];
-  const totalAllStudents = meta.students.length;
+  const isFinal = Boolean(data && data.attendance.grading === 0 && data.attendance.inProgress === 0 && data.attendance.needsReview === 0);
+  const hasGraded = Boolean(data && data.kpi.graded > 0);
 
   return (
     <Page className="teacher-layout-analytics">
       <PageHeader
         title="学情看板"
-        subtitle="按考试、班级与学生维度汇总成绩；图表会随筛选实时变化，可直接用于教研汇报。"
+        subtitle="从应考名单到逐题分析，优先定位讲评重点和需要关注的学生。"
         extra={
           <>
-            <Button icon={<TeamOutlined />} onClick={() => navigate('/teacher/classes')}>
-              班级与学生
+            <Button icon={<FileTextOutlined />} disabled={!selectedExamId} onClick={() => selectedExamId && navigate(`/teacher/exam/${selectedExamId}`)}>
+              考试详情
             </Button>
             <Button icon={<DownloadOutlined />} disabled={!canExport} onClick={exportCsv}>
-              导出筛选成绩
+              导出明细
             </Button>
           </>
         }
       />
 
-      <div className="filter-bar mb-4">
-        <div className="filter-field" style={{ minWidth: 'min(100%, 280px)', flex: '1 1 300px' }}>
+      <div className="filter-bar mb-4" role="search" aria-label="学情筛选">
+        <div className="filter-field" style={{ minWidth: 'min(100%, 300px)', flex: '1 1 320px' }}>
           <span className="filter-label">选择考试</span>
           <Select
             value={selectedExamId}
             onChange={changeExam}
             style={{ width: '100%' }}
-            options={meta.exams.map((exam) => ({
-              value: exam.id,
-              label: `${exam.title} · ${exam.submittedCount} 人已评`,
-            }))}
+            options={meta.exams.map((exam) => ({ value: exam.id, label: examOptionLabel(exam) }))}
           />
         </div>
-
         <div className="filter-field" style={{ minWidth: 'min(100%, 220px)', flex: '1 1 230px' }}>
           <span className="filter-label">班级（可多选）</span>
           <Select
@@ -937,13 +1178,9 @@ export function TeacherAnalytics() {
             maxTagCount="responsive"
             placeholder="全部班级"
             style={{ width: '100%' }}
-            options={meta.classes.map((item) => ({
-              value: item.id,
-              label: item.name,
-            }))}
+            options={scopeClasses.map((item) => ({ value: item.id, label: `${item.name}（${item.expected} 人）` }))}
           />
         </div>
-
         <div className="filter-field" style={{ minWidth: 'min(100%, 240px)', flex: '1 1 250px' }}>
           <span className="filter-label">学生（可多选对比）</span>
           <Select
@@ -959,21 +1196,14 @@ export function TeacherAnalytics() {
             options={studentGroups}
           />
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
-          <Button icon={<ReloadOutlined />} onClick={() => setRefreshKey((value) => value + 1)}>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>
             刷新
           </Button>
-          <Button type="text" onClick={resetFilters} disabled={!queryString}>
-            重置
+          <Button type="text" onClick={clearFilters} disabled={!classIds.length && !studentIds.length}>
+            清除筛选
           </Button>
         </div>
-      </div>
-
-      <div className="filter-summary mb-5">
-        <Pill tone="blue">{data?.classes.length ?? meta.classes.length} 个班级</Pill>
-        <Pill tone="teal">{selectedStudents.length} 人纳入统计</Pill>
-        <span>总体 {totalAllStudents} 人 · 及格线 60% · 优秀线 85% · 仅统计已评分答卷</span>
       </div>
 
       {!data && dataFailed && !loading ? (
@@ -985,14 +1215,70 @@ export function TeacherAnalytics() {
         </div>
       ) : (
         <div className="content-reveal min-w-0" aria-busy={loading}>
-          <div className="teacher-kpi-grid teacher-kpi-grid-five mb-4">
+          <div className="analytics-context">
+            <div className="analytics-context-main">
+              <ExamStatusTag status={data.exam.status} />
+              <strong>{data.exam.title}</strong>
+              {data.exam.paper ? (
+                <span className="analytics-source">试卷来源：{data.exam.paper.title}（v{data.exam.paper.version}）</span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Pill>{scoreText(data.exam.totalScore)} 分</Pill>
+              <Pill>{data.exam.durationMin} 分钟</Pill>
+              <Pill>{formatDate(data.exam.startAt ?? data.exam.createdAt).slice(0, 10)}</Pill>
+              {data.exam.resultsPublished
+                ? <Pill tone="green">成绩已发布</Pill>
+                : <Pill tone="amber">成绩未发布 · 仅教师可见</Pill>}
+            </div>
+          </div>
+
+          <div className="attendance-strip" aria-label="作答与评分进度">
+            <AttendanceSegment label="应考" value={data.attendance.expected} />
+            <AttendanceSegment label="已交" value={data.attendance.submitted} />
+            <AttendanceSegment label="已评" value={data.attendance.graded} />
+            {data.attendance.inProgress > 0 ? (
+              <AttendanceSegment label="作答中" value={data.attendance.inProgress} tone="warning" hint="学生仍在作答" onClick={() => goGrading('active')} />
+            ) : null}
+            {Math.max(0, data.attendance.grading - data.attendance.failed) > 0 ? (
+              <AttendanceSegment label="待批改" value={data.attendance.grading - data.attendance.failed} tone="warning" hint="已交卷，评分流程尚未结束" onClick={() => goGrading()} />
+            ) : null}
+            {data.attendance.failed > 0 ? (
+              <AttendanceSegment label="评分异常" value={data.attendance.failed} tone="danger" hint="自动评分失败，需要重新评分" onClick={() => goGrading('failed')} />
+            ) : null}
+            {data.attendance.needsReview > 0 ? (
+              <AttendanceSegment label="待校准" value={data.attendance.needsReview} tone="warning" hint="属于已评答卷，仍有答案需要教师复核" onClick={() => goGrading('review')} />
+            ) : null}
+            <AttendanceSegment
+              label="未交"
+              value={data.attendance.unsubmitted}
+              hint="未开始，或结束考试时未收卷"
+              onClick={data.attendance.unsubmitted > 0 ? () => openStudents('unsubmitted') : undefined}
+            />
+            <div className="attendance-actions">
+              <Button size="small" onClick={() => goGrading()}>去批改台</Button>
+            </div>
+          </div>
+
+          {!isFinal ? (
+            <Alert
+              className="mb-4"
+              type="warning"
+              showIcon
+              title="评分尚未完成，以下结论可能变化"
+              description={`当前成绩统计只包含 ${data.kpi.graded} 份已评答卷${data.attendance.inProgress ? `，仍有 ${data.attendance.inProgress} 人作答中` : ''}${data.attendance.grading ? `，${data.attendance.grading} 份待批改` : ''}${data.attendance.needsReview ? `，${data.attendance.needsReview} 份待校准` : ''}。`}
+              action={<Button size="small" onClick={() => goGrading()}>去批改台</Button>}
+            />
+          ) : null}
+
+          <div className="teacher-kpi-grid mb-4">
             <StatCard
-              label="参评人数"
-              value={data.kpi.participants}
-              suffix={`/ ${data.kpi.expected} 人`}
+              label="已评人数"
+              value={data.kpi.graded}
+              suffix={`/ ${data.attendance.expected} 人`}
               icon={<TeamOutlined />}
               tone="blue"
-              hint={`提交率 ${data.kpi.submitRate}% · 平均作答 ${data.kpi.avgAnsweredRate}%`}
+              hint={`已交 ${data.attendance.submitted} 人 · 提交率 ${data.attendance.submitRate}% · 平均作答率 ${data.kpi.avgCompletionRate}%`}
             />
             <StatCard
               label="平均分"
@@ -1000,7 +1286,7 @@ export function TeacherAnalytics() {
               suffix={`/ ${scoreText(data.exam.totalScore)}`}
               icon={<BarChartOutlined />}
               tone="teal"
-              hint={`得分率 ${avgScoreRate}% · 最高 ${scoreText(data.kpi.max)}`}
+              hint={`得分率 ${avgScoreRate}% · 最高 ${scoreText(data.kpi.max)} · 最低 ${scoreText(data.kpi.min)}`}
             />
             <StatCard
               label="及格率"
@@ -1018,46 +1304,62 @@ export function TeacherAnalytics() {
               tone="amber"
               hint={`${excellentCount} 人达到 85%`}
             />
-            <StatCard
-              label="最高 / 最低"
-              value={scoreText(data.kpi.max)}
-              suffix={`/ ${scoreText(data.kpi.min)}`}
-              icon={<TrophyOutlined />}
-              tone="purple"
-              hint={`分差 ${scoreText(data.kpi.max - data.kpi.min)} 分`}
-            />
           </div>
 
-          {data.kpi.participants > 0 ? (
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <strong className="text-[14px] text-ui-primary">讲评建议</strong>
-              <Pill tone={data.exam.resultsPublished ? 'green' : 'amber'}>{data.exam.resultsPublished ? '成绩已发布' : '成绩未发布，数据可能变化'}</Pill>
-              <Button type="link" size="small" onClick={() => setTab('questions')}>查看逐题分析</Button>
-            </div>
-          ) : null}
-          {data.kpi.participants > 0 ? <div className="insight-strip mb-5">
-            {insights.map((item, index) => (
-              <div className="insight-item [overflow-wrap:anywhere]" key={index}>
-                <span className="insight-icon">{item.icon}</span>
-                <span>{item.text}</span>
+          {hasGraded ? (
+            <>
+              <div className="analytics-section-head">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2>本场结论</h2>
+                  {data.exam.resultsPublished
+                    ? <Pill tone="green">成绩已发布</Pill>
+                    : <Pill tone="amber">成绩未发布</Pill>}
+                  {isFinal ? null : <Pill tone="amber">评分未完成</Pill>}
+                </div>
+                <Button type="link" size="small" onClick={() => changeTab('questions', true)}>查看逐题分析</Button>
               </div>
-            ))}
-          </div> : null}
+              <div className="insight-strip mb-5">
+                {insights.map((item) => (
+                  <div className="insight-item" key={item.key}>
+                    <span className="insight-icon">{item.icon}</span>
+                    <span className="min-w-0 flex-1">{item.text}</span>
+                    {item.action ? (
+                      <Button type="link" size="small" className="insight-action" onClick={item.action.onClick}>
+                        {item.action.label}
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <Alert
+              className="mb-4"
+              type="info"
+              showIcon
+              title="还没有已评答卷"
+              description="评分完成后，这里会生成成绩分布、讲评建议和逐题分析；下方的应考名单与未交名单已经可以查看。"
+              action={data.attendance.unsubmitted > 0 ? (
+                <Button size="small" onClick={() => openStudents('unsubmitted')}>查看未交</Button>
+              ) : undefined}
+            />
+          )}
 
+          <div ref={tabsAnchorRef} className="analytics-tabs-anchor" aria-hidden="true" />
           <Tabs
             activeKey={tab}
-            onChange={setTab}
+            onChange={(key) => changeTab(key as TabKey)}
             items={[
               {
                 key: 'overview',
                 label: '总览',
-                children: (
+                children: hasGraded ? (
                   <div className="grid gap-4">
                     <div className="teacher-chart-pair">
                       <div className="teacher-chart-wide">
                         <Panel
                           title="成绩分布"
-                          desc={`按卷面得分率分段统计 · 共 ${data.kpi.participants} 人`}
+                          desc={`按卷面得分率分段统计 · 已评 ${data.kpi.graded} 人`}
                           extra={<Pill tone="gray">及格线 60%</Pill>}
                         >
                           <Chart option={distributionOption} height={290} ariaLabel="成绩分布柱状图" />
@@ -1078,29 +1380,48 @@ export function TeacherAnalytics() {
                       </div>
                     </div>
 
-                    <div className="teacher-chart-pair">
-                      <div className="teacher-chart-half">
-                        <Panel title="班级平均分对比" desc="柱状为平均分，虚线为班级最高 / 最低分。">
-                          <Chart option={classScoreOption} height={300} ariaLabel="班级平均分对比图" />
-                        </Panel>
-                      </div>
-                      <div className="teacher-chart-half">
-                        <Panel title="逐题得分率" desc="横向定位本次考试的薄弱题目，优先讲评低得分率题目。">
-                          <Chart option={questionRateOption} height={300} ariaLabel="逐题得分率条形图" />
-                        </Panel>
-                      </div>
-                    </div>
+                    <Panel
+                      title="优先讲评"
+                      desc="按得分率从低到高，最多展示 6 道题；点击查看题干、选项分布和班级差异。"
+                      extra={<Button type="link" size="small" onClick={() => changeTab('questions', true)}>全部题目</Button>}
+                    >
+                      {weakQuestions.length ? (
+                        <div className="weak-question-list">
+                          {weakQuestions.map((question) => (
+                            <div className="weak-question-item" key={question.id}>
+                              <div className="weak-question-main">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <strong>第 {question.seq} 题</strong>
+                                  <TypeTag type={question.type} />
+                                  <span className="weak-question-section">{question.sectionTitle ?? '独立题目'}</span>
+                                </div>
+                                <div className="weak-question-progress">
+                                  <Progress percent={question.scoreRate} showInfo={false} size="small" strokeColor={rateColor(question.scoreRate)} style={{ margin: 0, flex: 1 }} trailColor="var(--ui-background-muted)" />
+                                  <span style={{ color: rateColor(question.scoreRate, 'text') }}>{question.scoreRate}%</span>
+                                  <span className="weak-question-meta">未作答 {question.unanswered} 人</span>
+                                </div>
+                              </div>
+                              <Button size="small" type="link" onClick={() => setQuestionId(question.id)}>查看</Button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <EmptyState title="还没有可讲评的题目" />
+                      )}
+                    </Panel>
                   </div>
+                ) : (
+                  <EmptyState title="评分完成后生成总览" description="当前还没有已评答卷。" />
                 ),
               },
               {
                 key: 'classes',
-                label: '班级对比',
-                children: (
+                label: '班级',
+                children: hasGraded ? (
                   <div className="grid gap-4">
                     <div className="teacher-chart-pair">
                       <div className="teacher-chart-wide">
-                        <Panel title="班级成绩对比" desc="平均分、最高分与最低分同图展示，快速识别班级差距。">
+                        <Panel title="本场班级成绩" desc="平均分、最高分与最低分；平均分只基于已评学生。">
                           <Chart option={classScoreOption} height={320} ariaLabel="班级成绩对比图" />
                         </Panel>
                       </div>
@@ -1115,7 +1436,19 @@ export function TeacherAnalytics() {
                       <Chart option={classDistributionOption} height={300} ariaLabel="班级分数段堆叠图" />
                     </Panel>
 
-                    <Panel title="班级明细" desc="点击「只看此班」可将整页统计切换到该班。" bodyClassName="ui-table-host">
+                    <Panel
+                      title="班级趋势"
+                      desc="最近 8 场已评考试，按所选班级显示平均得分率；同一个班可以纵向追踪。"
+                      extra={<Pill tone="blue">{data.classTrend.length} 个班级</Pill>}
+                    >
+                      {data.trend.length >= 2 && data.classTrend.some((item) => item.points.length > 0) ? (
+                        <Chart option={classTrendOption} height={300} ariaLabel="跨考试班级平均得分率趋势" />
+                      ) : (
+                        <EmptyState title="暂无可追踪的班级趋势" description="至少完成两场有已评答卷的考试后，可查看班级纵向变化。" />
+                      )}
+                    </Panel>
+
+                    <Panel title="班级明细" desc="按当前筛选统计；点击「只看此班」可将整页收敛到该班。" bodyClassName="ui-table-host">
                       <TableSurface>
                         <Table
                           rowKey="id"
@@ -1123,7 +1456,22 @@ export function TeacherAnalytics() {
                           columns={classColumns}
                           dataSource={data.classes}
                           pagination={false}
-                          scroll={{ x: 860 }}
+                          scroll={{ x: 900 }}
+                        />
+                      </TableSurface>
+                    </Panel>
+                  </div>
+                ) : (
+                  <div className="grid gap-4">
+                    <Panel title="班级明细" desc="参与情况来自本场应考名单；成绩统计需要已评答卷。" bodyClassName="ui-table-host">
+                      <TableSurface>
+                        <Table
+                          rowKey="id"
+                          size="middle"
+                          columns={classColumns}
+                          dataSource={data.classes}
+                          pagination={false}
+                          scroll={{ x: 900 }}
                         />
                       </TableSurface>
                     </Panel>
@@ -1132,65 +1480,78 @@ export function TeacherAnalytics() {
               },
               {
                 key: 'students',
-                label: '学生对比',
+                label: '学生',
                 children: (
                   <div className="grid gap-4">
                     <Panel
-                      title="学生总分对比"
-                      desc={
-                        studentIds.length
-                          ? `已选择 ${studentIds.length} 名学生，图表展示前 8 名所选学生的总分。`
-                          : '未选择学生时展示覆盖各分数段的 8 位代表学生；可在上方筛选栏勾选学生进行对比。'
-                      }
-                      extra={<Pill tone="blue">{selectedStudents.length} 人</Pill>}
-                    >
-                      {selectedStudents.length ? (
-                        <Chart option={studentScoreOption} height={300} ariaLabel="学生总分对比柱状图" />
-                      ) : (
-                        <EmptyState title="没有符合条件的学生" description="调整班级或学生筛选后再试。" />
-                      )}
-                    </Panel>
-
-                    <Panel
-                      title="逐题得分对比"
-                      desc="同一道题横向比较所选学生的得分，最多展示 8 人。"
-                      extra={<Pill tone="gray">最多 8 人</Pill>}
-                    >
-                      {selectedStudents.length ? (
-                        <Chart option={studentQuestionOption} height={330} ariaLabel="学生逐题得分对比图" />
-                      ) : (
-                        <EmptyState title="暂无可对比数据" />
-                      )}
-                    </Panel>
-
-                    <Panel
-                      title="学生成绩明细"
-                      desc="点击任意一行查看学生画像；也可直接进入单份批改。"
-                      extra={<Text type="secondary" style={{ fontSize: 11.5 }}>共 {selectedStudents.length} 人</Text>}
+                      title="学生名单"
+                      desc="包含本场全部应考学生；未交、待批改、待校准和低于及格线的学生会优先显示。点击行查看画像。"
+                      extra={<Text type="secondary" style={{ fontSize: 11.5 }}>共 {visibleStudents.length} 人</Text>}
                       bodyClassName="ui-table-host"
                     >
                       <TableSurface>
+                        <div className="student-status-filter">
+                          <Segmented
+                            className="max-w-full overflow-x-auto"
+                            value={studentView}
+                            onChange={(value) => setStudentView(value as StudentView)}
+                            options={STUDENT_VIEWS.map((item) => ({
+                              ...item,
+                              label: `${item.label} ${studentViewCounts[item.value]}`,
+                            }))}
+                          />
+                          <span>需关注 = 未交、待批改、待校准或低于及格</span>
+                        </div>
                         <Table
-                          rowKey="id"
+                          rowKey="studentId"
                           size="middle"
                           columns={studentColumns}
-                          dataSource={selectedStudents}
+                          dataSource={visibleStudents}
                           pagination={{ pageSize: 10, showSizeChanger: false }}
-                          scroll={{ x: 900 }}
+                          scroll={{ x: 980 }}
                           onRow={(record) => ({
-                            onClick: () => setProfileId(record.id),
+                            onClick: () => setProfileId(record.studentId),
                             style: { cursor: 'pointer' },
                           })}
                         />
                       </TableSurface>
                     </Panel>
+
+                    {studentIds.length ? (
+                      compareStudents.length ? (
+                        <>
+                          <Panel
+                            title="学生总分对比"
+                            desc={`按上方筛选的 ${compareStudents.length} 位已评学生展示${selectedGradedCount > compareStudents.length ? `（共选 ${selectedGradedCount} 位，仅展示前 8 位）` : ''}。`}
+                            extra={<Pill tone="blue">已选 {studentIds.length} 人</Pill>}
+                          >
+                            <Chart option={studentScoreOption} height={300} ariaLabel="学生总分对比柱状图" />
+                          </Panel>
+                          <Panel
+                            title="逐题得分对比"
+                            desc="同一道题横向比较所选学生的得分；最多展示 8 位已评学生。"
+                            extra={<Pill tone="gray">最多 8 人</Pill>}
+                          >
+                            <Chart option={studentQuestionOption} height={330} ariaLabel="学生逐题得分对比图" />
+                          </Panel>
+                        </>
+                      ) : (
+                        <Panel title="学生对比" desc="在上方筛选栏选择已评学生后，可对比总分与逐题得分。">
+                          <EmptyState title="所选学生还没有已评答卷" description="请减少未评分学生，或等待评分完成后查看对比。" />
+                        </Panel>
+                      )
+                    ) : (
+                      <Panel title="学生对比" desc="在上方筛选栏选择学生后，可按总分和逐题得分对比。">
+                        <EmptyState title="还没有选择对比学生" description="未选择学生时不生成对比图；请按班级或姓名勾选需要比较的学生。" />
+                      </Panel>
+                    )}
                   </div>
                 ),
               },
               {
                 key: 'questions',
-                label: '逐题分析',
-                children: (
+                label: '题目',
+                children: hasGraded ? (
                   <div className="grid gap-4">
                     <div className="teacher-chart-pair">
                       <div className="teacher-chart-wide">
@@ -1199,13 +1560,56 @@ export function TeacherAnalytics() {
                         </Panel>
                       </div>
                       <div className="teacher-chart-narrow">
-                        <Panel title="题型得分率" desc="按题型汇总的得分率雷达图，观察能力结构。">
-                          <Chart option={typeRadarOption} height={340} ariaLabel="题型得分率雷达图" />
+                        <Panel title="题型得分率" desc="按题型汇总的平均得分率；用于观察题型表现，不等同于能力维度。">
+                          {data.typeSummary.length ? (
+                            <div className="type-rate-list">
+                              {data.typeSummary.map((item) => (
+                                <div className="type-rate-row" key={item.type}>
+                                  <div>
+                                    <strong>{item.label}</strong>
+                                    <span>{scoreText(item.avgScore, 2)} / {scoreText(item.totalScore)} 分</span>
+                                  </div>
+                                  <Progress percent={item.rate} showInfo={false} size="small" strokeColor={rateColor(item.rate)} trailColor="var(--ui-background-muted)" />
+                                  <b style={{ color: rateColor(item.rate, 'text') }}>{item.rate}%</b>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <EmptyState title="暂无题型数据" />
+                          )}
                         </Panel>
                       </div>
                     </div>
 
-                    <Panel title="题目明细" desc="满分率与零分率用于识别「都会」与「都不会」的题目。" bodyClassName="ui-table-host">
+                    <Panel title="大题得分" desc="按试卷的大题结构汇总；独立题目单独列出。" bodyClassName="ui-table-host">
+                      <TableSurface>
+                        <Table
+                          rowKey={(row) => String(row.index ?? 'standalone')}
+                          size="middle"
+                          columns={[
+                            { title: '大题', dataIndex: 'title', render: (value: string) => <span className="font-medium text-ui-primary">{value}</span> },
+                            { title: '题数', dataIndex: 'questionCount', width: 76, render: (value: number) => <span className="tabular-nums">{value}</span> },
+                            { title: '满分', dataIndex: 'totalScore', width: 80, render: (value: number) => scoreText(value) },
+                            { title: '平均分', dataIndex: 'avgScore', width: 90, render: (value: number) => <span className="font-semibold tabular-nums">{scoreText(value)}</span> },
+                            {
+                              title: '得分率',
+                              width: 190,
+                              render: (_, row) => (
+                                <div className="flex items-center gap-2">
+                                  <Progress percent={row.scoreRate} showInfo={false} size="small" strokeColor={rateColor(row.scoreRate)} style={{ margin: 0, width: 100 }} trailColor="var(--ui-background-muted)" />
+                                  <span className="tabular-nums text-[11.5px]" style={{ color: rateColor(row.scoreRate, 'text') }}>{row.scoreRate}%</span>
+                                </div>
+                              ),
+                            },
+                          ]}
+                          dataSource={data.sectionSummary}
+                          pagination={false}
+                          scroll={{ x: 600 }}
+                        />
+                      </TableSurface>
+                    </Panel>
+
+                    <Panel title="题目明细" desc="按得分率默认从低到高；点击任意一行或「查看」可打开选项分布和班级差异。" bodyClassName="ui-table-host">
                       <TableSurface>
                         <Table
                           rowKey="id"
@@ -1213,19 +1617,47 @@ export function TeacherAnalytics() {
                           columns={questionColumns}
                           dataSource={data.questions}
                           pagination={false}
-                          scroll={{ x: 820 }}
+                          scroll={{ x: 920 }}
+                          onRow={(record) => ({
+                            onClick: () => setQuestionId(record.id),
+                            style: { cursor: 'pointer' },
+                          })}
                         />
                       </TableSurface>
                     </Panel>
                   </div>
+                ) : (
+                  <EmptyState title="评分完成后生成逐题分析" description="当前还没有已评答卷。" />
                 ),
               },
             ]}
           />
+
+          <div className="analytics-footnote">
+            <span>统计口径：应考 / 已交 / 已评使用本场发布名单与提交状态；成绩、题目、班级均分只统计已评答卷。未交 = 未开始 + 未收卷；已交 = 待批改 + 已评；待校准是已评答卷中的复核标记。</span>
+            <span>及格线 60% · 优秀线 85% · 更新于 {formatDate(data.generatedAt)}</span>
+          </div>
         </div>
       )}
 
       <StudentProfileDrawer studentId={profileId} open={profileId != null} onClose={() => setProfileId(null)} />
+      <QuestionAnalyticsDrawer
+        question={selectedQuestion}
+        questionIndex={selectedQuestionIndex}
+        totalQuestions={data?.questions.length ?? 0}
+        students={data?.students ?? []}
+        gradedCount={data?.kpi.graded ?? 0}
+        open={selectedQuestionIndex >= 0}
+        onClose={() => setQuestionId(null)}
+        onPrev={() => {
+          const prev = data?.questions[selectedQuestionIndex - 1];
+          if (prev) setQuestionId(prev.id);
+        }}
+        onNext={() => {
+          const next = data?.questions[selectedQuestionIndex + 1];
+          if (next) setQuestionId(next.id);
+        }}
+      />
     </Page>
   );
 }

@@ -311,7 +311,7 @@ export function StudentProfileDrawer({
 
           <Panel
             title="成绩走势"
-            desc="个人得分率与班级平均对比，折线越平稳说明掌握越稳定。"
+            desc="个人得分率与开考时所在班级的平均对比；调班不会改写历史班级基准。"
             bodyClassName="px-2 pb-2"
           >
             <Chart option={trendOption} height={240} ariaLabel="学生历次考试得分率走势" />

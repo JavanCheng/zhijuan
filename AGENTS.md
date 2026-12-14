@@ -70,7 +70,7 @@ runtime/                内置 Python（gitignored，可选）
 - 所有接口在 `/api` 下；`server/index.ts` 统一注册，静态资源与 SPA 兜底在其后。
 - 三种角色：`admin`、`teacher`、`student`。守卫在 `server/http.ts`：`requireAdmin` / `requireTeacher` / `requireStudent`，只放行对应角色。
 - 教师资源必须按归属校验：考试用 `loadOwnedExam(teacherId, examId)`；试卷资产用 `getPaperRow(teacherId, paperId)`；提交通过 `teacher_id` 校验。新接口不要只凭 id 取数据。
-- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生的只读单表（仅已分班且启用的学生和有启用学生的班级）、选择应考班级，不能新增、改名、导入或删除班级 / 学生。学情筛选项走 `GET /teacher/analytics/meta`，为历史成绩对比仍包含停用学生和空班级，不属于班级资产页的可见范围。
+- 管理员负责教师账号与全校班级 / 学生资产（唯一写入口），不参与出卷、阅卷，也没有读取教师 AI Key 的接口；教师只能读取班级与学生的只读单表（仅已分班且启用的学生和有启用学生的班级）、选择应考班级，不能新增、改名、导入或删除班级 / 学生。学情筛选项以 `GET /teacher/analytics` 返回的本场名单快照 `scope` 为准；`GET /teacher/analytics/meta` 仍提供考试列表与兼容的全局班级 / 学生全集，不属于班级资产页的可见范围。
 - 学生会话是「姓名 + 学号」课堂信任模式；学生可见性由 `exam-lifecycle.ts` 的 `hasAudienceAccess` / `studentCanAccess` 决定。
 - 会话是 HMAC 签名 Cookie（httpOnly, sameSite=lax, 7 天）；`currentUser` 每请求回查 `users.is_active`，停用立即生效。
 
@@ -95,6 +95,7 @@ runtime/                内置 Python（gitignored，可选）
 13. **学生代码不可信**：执行器已使用环境变量白名单，但仍与服务同用户，无网络 / 内存 / 容器隔离；不要在此基础上扩大权限或暴露到公网。
 14. **AI 输出不可信**：AI 录入的题目必须经过 JSON/题型/答案/HTML 校验并进入预览，确认后只进入试卷库编辑状态，保存试卷时才写版本；主观题 AI 初评同样要解析 JSON、按题号匹配、把分数夹到合法区间，失败时保留人工评分，不能把 AI 失败当成 0 分。AI 理由只写入教师端 `autoDetail.aiComment`，不要当作 `answers.comment` 直接展示给学生。新增 AI 功能时复用 `callTeacherModel`，并处理未配置、超时、坏 JSON 与错误信息脱敏。
 15. **术语统一**：教师端题目 / 试卷相关文案统一用「录入」（如「录入题目」「AI 智能录入」「确认录入」），不要用「导入」；班级学生名册仍称「导入名单」。
+16. **学情口径**：应考 / 已交 / 已评 / 待批改 / 待校准 / 未交来自本场应考名单与提交状态；成绩、题目、班级均分只统计 `graded`。待校准是已评答卷内的复核标记，不是额外人数。班级横向比较和学生画像的班级基准必须使用开考时 `exam_participants` 快照，不能使用学生当前班级；筛选项使用响应中的 `scope`。
 
 ## 6. 编码约定
 

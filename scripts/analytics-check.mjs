@@ -79,20 +79,21 @@ await shot(teacher, 'w08-classes');
 console.log('  班级与学生（只读）OK');
 
 await teacher.goto(`${BASE}/teacher/analytics`, { waitUntil: 'networkidle' });
-await teacher.waitForSelector('text=参评人数', { timeout: 20000 });
-await waitCharts(teacher, 4);
+await teacher.waitForSelector('text=已评人数', { timeout: 20000 });
+await waitCharts(teacher, 2);
 await shot(teacher, 'w02-analytics-overview');
 console.log('  总览看板 OK');
 
-await teacher.locator('.ant-tabs-tab:has-text("班级对比")').click();
+await teacher.locator('.ant-tabs-tab:has-text("班级")').click();
+await teacher.waitForSelector('text=班级趋势', { timeout: 10000 });
 await teacher.waitForTimeout(700);
-await waitCharts(teacher, 3);
+await waitCharts(teacher, 4);
 await shot(teacher, 'w03-analytics-classes');
 console.log('  班级对比 OK');
 
-await teacher.locator('.ant-tabs-tab:has-text("学生对比")').click();
-await teacher.waitForTimeout(700);
-await waitCharts(teacher, 2);
+await teacher.locator('.ant-tabs-tab:has-text("学生")').click();
+await teacher.waitForSelector('text=学生名单', { timeout: 10000 });
+if ((await teacher.locator('body').innerText()).includes('代表学生')) issues.push('学情看板仍展示代表学生');
 await shot(teacher, 'w04-analytics-students');
 
 await teacher.locator('button:has-text("画像")').first().click();
@@ -105,14 +106,14 @@ await teacher.waitForTimeout(500);
 console.log('  学生画像 OK');
 
 await teacher.goto(`${BASE}/teacher/analytics?examId=4&classIds=1,2`, { waitUntil: 'networkidle' });
-await teacher.waitForSelector('text=参评人数');
-await waitCharts(teacher, 4);
+await teacher.waitForSelector('text=已评人数');
+await waitCharts(teacher, 2);
 await shot(teacher, 'w06-analytics-two-classes');
 console.log('  多班级筛选 OK');
 
 await teacher.goto(`${BASE}/teacher/analytics?examId=4&classIds=1&studentIds=2,3,4`, { waitUntil: 'networkidle' });
-await teacher.waitForSelector('text=参评人数');
-await teacher.locator('.ant-tabs-tab:has-text("学生对比")').click();
+await teacher.waitForSelector('text=已评人数');
+await teacher.locator('.ant-tabs-tab:has-text("学生")').click();
 await teacher.waitForTimeout(800);
 await waitCharts(teacher, 2);
 await shot(teacher, 'w07-analytics-student-compare');
@@ -167,7 +168,7 @@ await checkOverflow(mobile, '移动端班级与学生');
 await mobile.locator('button[aria-label="打开导航"]').click();
 await mobile.waitForTimeout(500);
 await mobile.locator('.sider-nav-item:has-text("学情看板")').click();
-await mobile.waitForSelector('text=参评人数', { timeout: 20000 });
+await mobile.waitForSelector('text=已评人数', { timeout: 20000 });
 await mobile.waitForTimeout(1200);
 await shot(mobile, 'w16-mobile-analytics', false);
 await checkOverflow(mobile, '移动端学情看板');

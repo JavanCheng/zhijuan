@@ -334,8 +334,11 @@ export interface AnalyticsExamOption {
   status: ExamStatus;
   totalScore: number;
   questionCount: number;
-  submittedCount: number;
+  /** 已完成评分（graded）的人数；不是已交人数。 */
+  gradedCount: number;
   resultsPublished: boolean;
+  startAt: string | null;
+  endAt: string | null;
   createdAt: string;
 }
 
@@ -352,11 +355,43 @@ export interface ScoreBucket {
   count: number;
 }
 
+export interface AnalyticsScopeClass {
+  id: number;
+  name: string;
+  expected: number;
+}
+
+export interface AnalyticsScope {
+  /** 本场应考班级 / 学生快照，不随之后的调班变化。 */
+  classes: AnalyticsScopeClass[];
+  students: StudentInfo[];
+}
+
+export interface AnalyticsAttendance {
+  expected: number;
+  notStarted: number;
+  inProgress: number;
+  /** 已交：submitted / grading / graded，不包含 discarded。 */
+  submitted: number;
+  /** 已交待批改：评分流程尚未结束。 */
+  grading: number;
+  failed: number;
+  graded: number;
+  needsReview: number;
+  finalized: number;
+  discarded: number;
+  /** 未交：未开始 + 结束考试时未收卷。 */
+  unsubmitted: number;
+  submitRate: number;
+}
+
 export interface ClassAnalytics {
   id: number;
   name: string;
-  totalStudents: number;
-  participants: number;
+  expected: number;
+  submitted: number;
+  graded: number;
+  needsReview: number;
   avg: number;
   max: number;
   min: number;
@@ -384,6 +419,14 @@ export interface StudentAnalytics {
   questionScores: (number | null)[];
 }
 
+export interface QuestionOptionAnalytics {
+  key: string;
+  text: string;
+  count: number;
+  rate: number;
+  correct: boolean;
+}
+
 export interface QuestionAnalytics {
   id: number;
   seq: number;
@@ -393,7 +436,27 @@ export interface QuestionAnalytics {
   scoreRate: number;
   fullRate: number;
   zeroRate: number;
+  /** 有实质作答的人数（空字符串 / 空数组不计）。 */
   answered: number;
+  unanswered: number;
+  unansweredRate: number;
+  sectionIndex: number | null;
+  sectionTitle: string | null;
+  stemHtml: string;
+  options: Option[];
+  answer: AnswerSpec | null;
+  explanationHtml: string | null;
+  /** 客观题的选项选择分布；其他题型为 null。 */
+  optionStats: QuestionOptionAnalytics[] | null;
+}
+
+export interface SectionAnalytics {
+  index: number | null;
+  title: string;
+  questionCount: number;
+  totalScore: number;
+  avgScore: number;
+  scoreRate: number;
 }
 
 export interface TrendPoint {
@@ -414,26 +477,40 @@ export interface TypeAnalytics {
   rate: number;
 }
 
+export interface ClassTrend {
+  id: number;
+  name: string;
+  points: TrendPoint[];
+}
+
 export interface AnalyticsPayload {
-  exam: AnalyticsExamOption & { description: string; durationMin: number };
+  exam: AnalyticsExamOption & { description: string; durationMin: number; paper: PaperLink | null };
   filters: { classIds: number[]; studentIds: number[] };
+  /** 本场应考范围（未被当前筛选裁剪），用于筛选器和空状态。 */
+  scope: AnalyticsScope;
+  /** 当前筛选后的完整应考名单，含未开始、待批改、已评等状态。 */
+  roster: ExamRosterRow[];
+  attendance: AnalyticsAttendance;
   kpi: {
-    participants: number;
-    expected: number;
+    /** 已评答卷数；所有成绩统计都以它为分母。 */
+    graded: number;
     avg: number;
     max: number;
     min: number;
     passRate: number;
     excellentRate: number;
-    submitRate: number;
-    avgAnsweredRate: number;
+    passCount: number;
+    excellentCount: number;
+    avgCompletionRate: number;
   };
   distribution: ScoreBucket[];
   classes: ClassAnalytics[];
   students: StudentAnalytics[];
   questions: QuestionAnalytics[];
+  sectionSummary: SectionAnalytics[];
   typeSummary: TypeAnalytics[];
   trend: TrendPoint[];
+  classTrend: ClassTrend[];
   generatedAt: string;
 }
 

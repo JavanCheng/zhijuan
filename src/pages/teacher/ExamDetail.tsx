@@ -14,6 +14,7 @@ import {
 } from 'antd';
 import {
   ArrowLeftOutlined,
+  BarChartOutlined,
   DeleteOutlined,
   RollbackOutlined,
   SettingOutlined,
@@ -164,6 +165,9 @@ export function TeacherExam() {
           onBack={() => navigate(returnTo)}
           actions={
             <>
+              <Button icon={<BarChartOutlined />} onClick={() => navigate(`/teacher/analytics?examId=${exam.id}`)}>
+                学情分析
+              </Button>
               {exam.status === 'published' ? (
                 <Tooltip title={canWithdraw ? undefined : '已有学生开始作答，不能撤回'}>
                   <span>

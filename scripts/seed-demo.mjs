@@ -1,4 +1,4 @@
-// 生成用于演示「学情看板」的历史考试与成绩数据（只写本地 data/app.db）。
+// 生成用于演示「学情看板」的历史考试与成绩数据（默认写 data/app.db，可用 DATA_DIR 指向临时库）。
 // 用法：node scripts/seed-demo.mjs [--force]
 // 会复用第一场有题目的考试，并复制出 3 场历史考试；为当前全部已导入学生生成按班级略有差异的成绩。
 import fs from 'node:fs';
@@ -6,7 +6,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const DB_FILE = path.join(ROOT, 'data', 'app.db');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
+const DB_FILE = path.join(DATA_DIR, 'app.db');
 if (!fs.existsSync(DB_FILE)) {
   console.error('未找到 data/app.db，请先启动一次服务以初始化数据库。');
   process.exit(1);
@@ -70,8 +71,8 @@ function cloneExamPaper(sourceExamId, targetExamId) {
   const questions = all('SELECT * FROM questions WHERE exam_id = ? ORDER BY seq', sourceExamId);
   for (const question of questions) {
     const result = run(
-      `INSERT INTO questions (exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO questions (exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       targetExamId,
       question.seq,
       question.type,
@@ -81,6 +82,8 @@ function cloneExamPaper(sourceExamId, targetExamId) {
       question.answer_json,
       question.explanation_html,
       question.code_spec_json,
+      question.section_index,
+      question.needs_manual,
     );
     const cases = all('SELECT * FROM test_cases WHERE question_id = ? ORDER BY seq', question.id);
     for (const testCase of cases) {
@@ -115,14 +118,15 @@ for (const item of HISTORY) {
   let exam = get('SELECT * FROM exams WHERE title = ?', item.title);
   if (!exam) {
     const result = run(
-      `INSERT INTO exams (title, description, teacher_id, status, duration_min, start_at, end_at, results_published, created_at)
-       VALUES (?, ?, ?, 'closed', ?, ?, ?, 1, ?)`,
+      `INSERT INTO exams (title, description, teacher_id, status, duration_min, start_at, end_at, sections_json, results_published, created_at)
+       VALUES (?, ?, ?, 'closed', ?, ?, ?, ?, 1, ?)`,
       item.title,
       item.description,
       baseExam.teacher_id,
       baseExam.duration_min,
       date.toISOString(),
       new Date(date.getTime() + baseExam.duration_min * 60000).toISOString(),
+      baseExam.sections_json,
       date.toISOString(),
     );
     const examId = Number(result.lastInsertRowid);
@@ -131,10 +135,11 @@ for (const item of HISTORY) {
     console.log(`已创建考试：${item.title}（${examId}）`);
   } else {
     run(
-      "UPDATE exams SET created_at = ?, start_at = ?, end_at = ?, status = 'closed', results_published = 1 WHERE id = ?",
+      "UPDATE exams SET created_at = ?, start_at = ?, end_at = ?, sections_json = ?, status = 'closed', results_published = 1 WHERE id = ?",
       date.toISOString(),
       date.toISOString(),
       new Date(date.getTime() + baseExam.duration_min * 60000).toISOString(),
+      baseExam.sections_json,
       exam.id,
     );
     exam = get('SELECT * FROM exams WHERE id = ?', exam.id);
