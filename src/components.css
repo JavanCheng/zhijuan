@@ -90,7 +90,7 @@
 .ant-message .ant-message-notice .ant-message-notice-wrapper { align-items: flex-start; }
 .ant-message .ant-message-notice .ant-message-notice-icon {
   margin-block-start: 3px;
-  color: color-mix(in srgb, var(--ui-message-text) 64%, var(--ui-content-primary));
+  color: var(--ui-message-accent);
 }
 .ant-message .ant-message-notice .ant-message-notice-title {
   min-width: 0;
