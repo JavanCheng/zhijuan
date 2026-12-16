@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import {
@@ -7,24 +7,28 @@ import {
   Card,
   Checkbox,
   Drawer,
+  Dropdown,
   Form,
   Input,
   Modal,
   Segmented,
   Select,
   Skeleton,
+  Table,
   Typography,
   Upload,
 } from 'antd';
-import type { UploadFile } from 'antd';
+import type { MenuProps, TableProps, UploadFile } from 'antd';
 import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  EyeOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
+  MoreOutlined,
   ReadOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -33,12 +37,13 @@ import {
 } from '@ant-design/icons';
 import { api, del, patch } from '../../api';
 import type { ResourceCategory, ResourceOverview, TeachingResource } from '../../../shared/types';
-import { EmptyState, Page, PageHeader, Pill, type PillTone, StatCard } from '../../ui';
+import { EmptyState, IconButton, Page, PageHeader, Pill, TableSurface, UiTooltip, type PillTone } from '../../ui';
 import { formatDate } from '../../format';
+import './resources.css';
 
 const { Paragraph } = Typography;
 
-const CATEGORY_META: Record<ResourceCategory, { label: string; tone: PillTone; icon: React.ReactNode }> = {
+const CATEGORY_META: Record<ResourceCategory, { label: string; tone: PillTone; icon: ReactNode }> = {
   exam: { label: '试卷模板', tone: 'blue', icon: <FileTextOutlined /> },
   roster: { label: '名册模板', tone: 'teal', icon: <TeamOutlined /> },
   sample: { label: '试卷样例', tone: 'purple', icon: <ReadOutlined /> },
@@ -72,10 +77,10 @@ export function TeacherResources() {
   const [params, setParams] = useSearchParams();
   const rawCategory = params.get('category');
   const category: ResourceCategory | 'all' = isCategory(rawCategory) ? rawCategory : 'all';
+  const keyword = params.get('q') ?? '';
+  const includeInactive = params.get('inactive') === '1';
   const [data, setData] = useState<ResourceOverview | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [keyword, setKeyword] = useState('');
-  const [includeInactive, setIncludeInactive] = useState(false);
 
   const [selected, setSelected] = useState<TeachingResource | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -109,22 +114,39 @@ export function TeacherResources() {
     return () => { active = false; };
   }, [load]);
 
+  // 关闭「显示已停用」或刷新后，如果正在查看的资源已不在列表里，抽屉也随之关闭。
+  useEffect(() => {
+    if (drawerOpen && !selected) setDrawerOpen(false);
+  }, [drawerOpen, selected]);
+
+  const resources = useMemo(() => data?.resources ?? [], [data]);
   const filtered = useMemo(() => {
     const text = keyword.trim().toLocaleLowerCase();
-    return (data?.resources ?? []).filter((resource) => {
+    return resources.filter((resource) => {
       if (category !== 'all' && resource.category !== category) return false;
       if (!text) return true;
       return resource.title.toLocaleLowerCase().includes(text)
         || resource.fileName.toLocaleLowerCase().includes(text)
-        || resource.description.toLocaleLowerCase().includes(text);
+        || resource.description.toLocaleLowerCase().includes(text)
+        || (resource.uploaderName ?? '').toLocaleLowerCase().includes(text);
     });
-  }, [data, category, keyword]);
+  }, [resources, category, keyword]);
 
-  function changeCategory(next: ResourceCategory | 'all') {
-    const nextParams = new URLSearchParams(params);
-    if (next === 'all') nextParams.delete('category');
-    else nextParams.set('category', next);
-    setParams(nextParams, { replace: true });
+  function updateParam(key: 'category' | 'q' | 'inactive', value: string) {
+    const next = new URLSearchParams(params);
+    const empty = !value || (key === 'category' && value === 'all') || (key === 'inactive' && value !== '1');
+    if (empty) next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: true });
+  }
+
+  function clearFilters() {
+    setParams(new URLSearchParams(), { replace: true });
+  }
+
+  function openDetail(resource: TeachingResource) {
+    setSelected(resource);
+    setDrawerOpen(true);
   }
 
   function openUpload() {
@@ -151,6 +173,11 @@ export function TeacherResources() {
       form.append('file', uploadFile.originFileObj);
       await api<TeachingResource>('/api/teacher/resources', { method: 'POST', body: form });
       setUploadOpen(false);
+      // 上传后回到对应分类，避免新资源被当前关键词或别的分类筛选隐藏。
+      const next = new URLSearchParams(params);
+      next.delete('q');
+      next.set('category', values.category);
+      setParams(next, { replace: true });
       void message.success('资源已上传');
       await load();
     } catch (err) {
@@ -229,15 +256,135 @@ export function TeacherResources() {
     }
   }
 
-  const resources = data?.resources ?? [];
-  const examCount = resources.filter((item) => item.category === 'exam').length;
-  const rosterCount = resources.filter((item) => item.category === 'roster').length;
+  function handleRowAction(key: string, resource: TeachingResource) {
+    if (key === 'detail') openDetail(resource);
+    else if (key === 'edit') openEdit(resource);
+    else if (key === 'remove') removeResource(resource);
+    else if (key === 'restore') void restoreResource(resource);
+  }
+
+  function rowActionItems(resource: TeachingResource): NonNullable<MenuProps['items']> {
+    const items: NonNullable<MenuProps['items']> = [
+      { key: 'detail', icon: <EyeOutlined />, label: '查看详情' },
+      { key: 'edit', icon: <EditOutlined />, label: '编辑信息' },
+      { type: 'divider' },
+    ];
+    if (resource.isActive) {
+      items.push({
+        key: 'remove',
+        icon: <DeleteOutlined />,
+        label: resource.builtin ? '停用' : '删除',
+        danger: true,
+      });
+    } else {
+      items.push({ key: 'restore', icon: <ReloadOutlined />, label: '恢复使用' });
+    }
+    return items;
+  }
+
+  const columns: TableProps<TeachingResource>['columns'] = [
+    {
+      title: '资源',
+      key: 'resource',
+      width: 300,
+      render: (_, resource) => {
+        const meta = CATEGORY_META[resource.category];
+        return (
+          <div className="resource-cell">
+            <div className={`resource-icon pill-${meta.tone}`}>{fileIcon(resource)}</div>
+            <div className="resource-cell-copy">
+              <div className="resource-title-row">
+                <button
+                  type="button"
+                  className="resource-title-link"
+                  aria-label={`查看「${resource.title}」的详情`}
+                  onClick={() => openDetail(resource)}
+                >
+                  {resource.title}
+                </button>
+                {!resource.isActive ? <Pill tone="gray">已停用</Pill> : null}
+              </div>
+              <div className="resource-meta">
+                <Pill tone={meta.tone}>{meta.label}</Pill>
+                <span>{resource.builtin ? '系统内置' : `教师上传${resource.uploaderName ? ` · ${resource.uploaderName}` : ''}`}</span>
+              </div>
+              <p className="resource-desc line-clamp-2">{resource.description || '暂无说明'}</p>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      title: '文件',
+      key: 'file',
+      width: 132,
+      render: (_, resource) => (
+        <div className="resource-file">
+          <UiTooltip title={resource.fileName}>
+            <div className="resource-file-name">{resource.fileName}</div>
+          </UiTooltip>
+          <div className="resource-file-meta">{resource.fileExt} · {formatSize(resource.sizeBytes)}</div>
+        </div>
+      ),
+    },
+    {
+      title: '下载',
+      dataIndex: 'downloadCount',
+      width: 70,
+      render: (value: number) => (
+        <span className="resource-downloads"><strong>{value}</strong> 次</span>
+      ),
+    },
+    {
+      title: '最近更新',
+      dataIndex: 'updatedAt',
+      width: 128,
+      render: (value: string) => <span className="resource-updated">{formatDate(value)}</span>,
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 128,
+      align: 'right',
+      render: (_, resource) => (
+        <div className="flex items-center justify-end gap-1">
+          {resource.isActive ? (
+            <Button
+              size="small"
+              type="text"
+              icon={<DownloadOutlined />}
+              href={`/api/teacher/resources/${resource.id}/download`}
+              aria-label={`下载 ${resource.title}`}
+              onClick={() => window.setTimeout(() => void load(), 800)}
+            >
+              下载
+            </Button>
+          ) : (
+            <Button size="small" type="text" icon={<ReloadOutlined />} onClick={() => void restoreResource(resource)}>
+              恢复
+            </Button>
+          )}
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: rowActionItems(resource),
+              onClick: ({ key }) => handleRowAction(key, resource),
+            }}
+          >
+            <IconButton size="small" icon={<MoreOutlined />} label={`${resource.title} 更多操作`} />
+          </Dropdown>
+        </div>
+      ),
+    },
+  ];
+
+  const inactiveCount = resources.filter((item) => !item.isActive).length;
 
   return (
     <Page className="teacher-layout-resources">
       <PageHeader
         title="教学资源"
-        subtitle="把模板、样例和教研材料集中管理。点击资源查看说明与版本信息，需要时再明确下载。"
+        subtitle="模板、样例与教研材料统一沉淀为可复用的教学资产；查看说明和文件，需要时再明确下载。"
         extra={
           <>
             <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
@@ -246,42 +393,54 @@ export function TeacherResources() {
         }
       />
 
-      <div className="teacher-kpi-grid mb-5">
-        <StatCard label="资源总数" value={data?.total ?? 0} suffix="份" icon={<FolderOpenOutlined />} tone="blue" hint={`${data?.builtinCount ?? 0} 份内置模板`} />
-        <StatCard label="试卷模板" value={examCount} suffix="份" icon={<FileTextOutlined />} tone="purple" hint="Word 出题格式" />
-        <StatCard label="名册模板" value={rosterCount} suffix="份" icon={<TeamOutlined />} tone="teal" hint="班级 / 姓名 / 学号" />
-        <StatCard label="累计下载" value={data?.totalDownloads ?? 0} suffix="次" icon={<DownloadOutlined />} tone="amber" hint="资源被明确下载的次数" />
-      </div>
-
-      <Card className="mb-4" styles={{ body: { padding: '12px 16px' } }}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented
-            className="max-w-full overflow-x-auto"
-            value={category}
-            onChange={(value) => changeCategory(value as ResourceCategory | 'all')}
-            options={[
-              { value: 'all', label: `全部 ${resources.length}` },
-              ...CATEGORY_OPTIONS.map((option) => ({
-                ...option,
-                label: `${option.label} ${resources.filter((item) => item.category === option.value).length}`,
-              })),
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-3">
-            <Checkbox checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)}>
-              显示已停用
-            </Checkbox>
-            <Input
-              className="!w-full sm:!w-[250px]"
-              allowClear
-              prefix={<SearchOutlined className="text-ui-tertiary" />}
-              placeholder="搜索资源名称或文件名"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-            />
-          </div>
+      {data ? (
+        <div className="mb-5">
+          <Card styles={{ body: { padding: '16px 20px' } }}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <Segmented
+                className="max-w-full overflow-x-auto"
+                aria-label="资源分类"
+                value={category}
+                onChange={(value) => updateParam('category', value as ResourceCategory | 'all')}
+                options={[
+                  { value: 'all', label: `全部 ${resources.length}` },
+                  ...CATEGORY_OPTIONS.map((option) => ({
+                    ...option,
+                    label: `${option.label} ${resources.filter((item) => item.category === option.value).length}`,
+                  })),
+                ]}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Checkbox
+                  checked={includeInactive}
+                  onChange={(event) => updateParam('inactive', event.target.checked ? '1' : '')}
+                >
+                  显示已停用
+                </Checkbox>
+                <Input
+                  className="!w-full sm:!w-[260px]"
+                  allowClear
+                  prefix={<SearchOutlined className="text-ui-tertiary" aria-hidden />}
+                  aria-label="搜索资源名称、文件名、说明或上传者"
+                  placeholder="搜索资源、文件名或说明"
+                  value={keyword}
+                  onChange={(event) => updateParam('q', event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="resource-overview">
+              <span><strong>{data.total}</strong> 份资源</span>
+              <span>内置 <strong>{data.builtinCount}</strong></span>
+              <span>教师上传 <strong>{data.uploadCount}</strong></span>
+              <span>累计下载 <strong>{data.totalDownloads}</strong> 次</span>
+              {inactiveCount > 0 ? <span>已停用 <strong>{inactiveCount}</strong></span> : null}
+              {filtered.length !== resources.length ? (
+                <span className="resource-overview-current">当前筛出 <strong>{filtered.length}</strong> 份</span>
+              ) : null}
+            </div>
+          </Card>
         </div>
-      </Card>
+      ) : null}
 
       {data === null ? (
         loadFailed ? <EmptyState title="教学资源暂不可用" action={<Button onClick={() => void load()}>重试</Button>} /> : <Skeleton paragraph={{ rows: 8 }} />
@@ -290,60 +449,28 @@ export function TeacherResources() {
           <EmptyState
             icon={<FolderOpenOutlined />}
             title={resources.length ? '没有匹配的资源' : '还没有教学资源'}
-            description={resources.length ? '换个分类或关键词试试。' : '上传 Word、Excel、PDF 等材料，统一沉淀为可复用的教学资源。'}
-            action={<Button type="primary" icon={<UploadOutlined />} onClick={openUpload}>上传资源</Button>}
+            description={resources.length ? '换个分类、关键词或筛选条件试试。' : '上传 Word、Excel、PDF 等材料，统一沉淀为可复用的教学资源。'}
+            action={resources.length ? (
+              <Button onClick={clearFilters}>清除筛选</Button>
+            ) : (
+              <Button type="primary" icon={<UploadOutlined />} onClick={openUpload}>上传资源</Button>
+            )}
           />
         </Card>
       ) : (
-        <div className="resource-grid">
-          {filtered.map((resource) => {
-            const meta = CATEGORY_META[resource.category];
-            return (
-              <Card
-                key={resource.id}
-                hoverable
-                className={`resource-card${resource.isActive ? '' : ' is-inactive'}`}
-                onClick={() => { setSelected(resource); setDrawerOpen(true); }}
-              >
-                <div className="flex items-start gap-3">
-                  <div className={`resource-icon pill-${meta.tone}`}>{fileIcon(resource)}</div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 text-[14px] font-semibold leading-5 text-ui-primary [overflow-wrap:anywhere]">{resource.title}</div>
-                      {!resource.isActive ? <Pill tone="gray">已停用</Pill> : null}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <Pill tone={meta.tone}>{meta.label}</Pill>
-                      <span className="text-[11px] text-ui-tertiary">{resource.fileExt} · {formatSize(resource.sizeBytes)}</span>
-                    </div>
-                    <p className="mt-2 line-clamp-2 text-[12px] leading-5 text-ui-secondary">{resource.description || '暂无说明'}</p>
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-ui-line pt-2.5">
-                      <span className="text-[11px] text-ui-tertiary">
-                        {resource.builtin ? '系统内置' : resource.uploaderName ?? '教师上传'} · 下载 {resource.downloadCount}
-                      </span>
-                      <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
-                        {resource.isActive ? (
-                          <Button
-                            size="small"
-                            type="text"
-                            icon={<DownloadOutlined />}
-                            href={`/api/teacher/resources/${resource.id}/download`}
-                            onClick={() => setTimeout(() => void load(), 800)}
-                          >
-                            下载
-                          </Button>
-                        ) : (
-                          <Button size="small" type="text" onClick={() => void restoreResource(resource)}>恢复</Button>
-                        )}
-                        <Button size="small" type="text" onClick={() => { setSelected(resource); setDrawerOpen(true); }}>详情</Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+        <Card styles={{ body: { padding: 0 } }}>
+          <TableSurface>
+            <Table
+              rowKey="id"
+              size="middle"
+              columns={columns}
+              dataSource={filtered}
+              tableLayout="fixed"
+              scroll={{ x: 758 }}
+              pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 份资源` }}
+            />
+          </TableSurface>
+        </Card>
       )}
 
       <Drawer
@@ -361,7 +488,7 @@ export function TeacherResources() {
                 <h3 className="m-0 text-[17px] font-semibold leading-6 text-ui-primary [overflow-wrap:anywhere]">{selected.title}</h3>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <Pill tone={CATEGORY_META[selected.category].tone}>{CATEGORY_META[selected.category].label}</Pill>
-                  <Pill tone={selected.builtin ? 'purple' : 'blue'}>{selected.builtin ? '内置模板' : '教师上传'}</Pill>
+                  <Pill tone={selected.builtin ? 'purple' : 'blue'}>{selected.builtin ? '系统内置' : '教师上传'}</Pill>
                   {!selected.isActive ? <Pill tone="gray">已停用</Pill> : null}
                 </div>
               </div>
@@ -377,6 +504,9 @@ export function TeacherResources() {
                 <div><div className="text-[11px] text-ui-tertiary">大小</div><div className="text-[12.5px] text-ui-primary">{formatSize(selected.sizeBytes)}</div></div>
                 <div><div className="text-[11px] text-ui-tertiary">下载次数</div><div className="text-[12.5px] text-ui-primary">{selected.downloadCount}</div></div>
                 <div><div className="text-[11px] text-ui-tertiary">最近更新</div><div className="text-[12.5px] text-ui-primary">{formatDate(selected.updatedAt)}</div></div>
+                {!selected.builtin ? (
+                  <div className="col-span-2"><div className="text-[11px] text-ui-tertiary">上传者</div><div className="text-[12.5px] text-ui-primary">{selected.uploaderName ?? '上传者已移除'}</div></div>
+                ) : null}
               </div>
             </div>
 
@@ -386,21 +516,21 @@ export function TeacherResources() {
                   type="primary"
                   icon={<DownloadOutlined />}
                   href={`/api/teacher/resources/${selected.id}/download`}
-                  onClick={() => setTimeout(() => void load(), 800)}
+                  onClick={() => window.setTimeout(() => void load(), 800)}
                 >
                   下载资源
                 </Button>
               ) : (
                 <Button type="primary" onClick={() => void restoreResource(selected)}>恢复使用</Button>
               )}
-              <Button icon={<EditOutlined />} onClick={() => openEdit(selected)}>编辑说明</Button>
+              <Button icon={<EditOutlined />} onClick={() => openEdit(selected)}>编辑信息</Button>
               <Button danger icon={<DeleteOutlined />} onClick={() => removeResource(selected)}>
                 {selected.builtin ? '停用' : '删除'}
               </Button>
             </div>
 
             <div className="text-[11.5px] leading-6 text-ui-tertiary">
-              资源由教师共享。下载只会在你明确点击「下载」时开始，不会因为打开详情或切换分类而自动触发。
+              教学资源在教师端共享。下载只会在你明确点击「下载」时开始，不会因为打开详情或切换分类而自动触发。
             </div>
           </div>
         ) : null}
@@ -459,7 +589,7 @@ export function TeacherResources() {
 
       <Modal
         open={editOpen}
-        title="编辑资源说明"
+        title="编辑资源信息"
         okText="保存"
         cancelText="取消"
         confirmLoading={savingEdit}

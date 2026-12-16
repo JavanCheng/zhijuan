@@ -1,0 +1,150 @@
+/* ── 教学资源资产表 ─────────────────────────────────── */
+.resource-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border-default);
+  color: var(--ui-content-secondary);
+  font-size: 12px;
+}
+
+.resource-overview > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.resource-overview strong {
+  color: var(--ui-content-primary);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.resource-overview-current {
+  margin-inline-start: auto;
+}
+
+.resource-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  font-size: 17px;
+}
+
+.resource-icon-lg {
+  width: 50px;
+  height: 50px;
+  border-radius: 15px;
+  font-size: 22px;
+}
+
+.resource-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.resource-cell-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.resource-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.resource-title-link {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ui-content-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.resource-title-link:hover {
+  color: var(--ui-action-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.resource-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 5px;
+}
+
+.resource-meta > span {
+  color: var(--ui-content-tertiary);
+  font-size: 11px;
+}
+
+.resource-desc {
+  margin: 4px 0 0;
+  color: var(--ui-content-secondary);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.resource-file {
+  min-width: 0;
+}
+
+.resource-file-name {
+  overflow: hidden;
+  color: var(--ui-content-primary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-file-meta {
+  margin-top: 2px;
+  color: var(--ui-content-tertiary);
+  font-size: 11px;
+}
+
+.resource-downloads,
+.resource-updated {
+  color: var(--ui-content-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.resource-downloads strong {
+  color: var(--ui-content-primary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+@media (max-width: 620px) {
+  .resource-overview-current {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+}
