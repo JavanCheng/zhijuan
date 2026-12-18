@@ -104,6 +104,22 @@ export function TypeTag({ type }: { type: QuestionType }) {
   return <Pill tone={TYPE_TONE[type]}>{TYPE_LABEL[type]}</Pill>;
 }
 
+/** 选项里由 Word / AI 原卷提取的图片；文字为空也允许只显示图片。 */
+export function OptionImages({ images, optionKey, className = '' }: {
+  images?: string[];
+  optionKey: string;
+  className?: string;
+}) {
+  if (!images?.length) return null;
+  return (
+    <span className={`ui-option-images ${className}`}>
+      {images.map((image, index) => (
+        <img key={`${image}-${index}`} src={image} alt={`选项 ${optionKey} 图片 ${index + 1}`} loading="lazy" />
+      ))}
+    </span>
+  );
+}
+
 const EXAM_META: Record<ExamStatus, { label: string; tone: PillTone }> = {
   draft: { label: '未发布', tone: 'gray' },
   published: { label: '进行中', tone: 'green' },

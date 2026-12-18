@@ -591,6 +591,7 @@ function analyticsPayload(
           return {
             key: option.key,
             text: option.text,
+            ...(option.images?.length ? { images: option.images } : {}),
             count: choiceCount,
             rate: ratio(choiceCount, count),
             correct: correctKeys.has(key),

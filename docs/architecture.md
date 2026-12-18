@@ -177,7 +177,7 @@
 
 ### 3.4 图片与媒体
 
-- `.docx` 里的图片由 mammoth 转成 `data:image/...`，录入接口在返回预览前统一外置为 `/api/media/<32位哈希>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。旧版 `.doc` 只提取正文文字，不包含图片。
+- 标准 Word 录入中，`.docx` 里的图片由 mammoth 转成 `data:image/...`，录入接口在返回预览前统一外置为 `/api/media/<32位哈希>.<ext>`，并返回「已提取并保留 N 张题目图片」提示。AI 录入也保留 `.docx` 图片：抽取时原位变成 `[[IMG_n]]` 占位符，解析后再回填为站内地址；EMF/WMF 先转成白底 JPEG。旧版 `.doc` 只提取正文文字，不包含图片。
 - `data/media/` 与 `data/app.db` 同级；文件名取内容哈希，同一张图跨试卷/版本只存一份。`GET /api/media/:name` 只接受哈希文件名，命中后返回 `immutable` 长缓存。
 - 题干、答案解析、大题材料中的 `<img>` 都走同一套外置逻辑；保存整卷、单题编辑时也会再次外置，兼容旧客户端直接提交 data URI。
 - 手动新增题目可上传图片，编辑题干支持粘贴截图；题目列表对大题/小题图片显示缩略图，点击可放大。
@@ -274,12 +274,13 @@
 ```text
 教师上传一份或多份 .doc / .docx / .txt / .md 试卷文件（题目、参考答案可分开）
   → POST /teacher/papers/ai-import
-  → 提取纯文本（.docx 用 mammoth.extractRawText，.doc 用 word-extractor 读正文，.txt / .md 按 UTF-8）
+  → 提取文本与图片占位符（.docx 用 mammoth.convertToHtml；.doc 用 word-extractor 读正文；.txt / .md 按 UTF-8）
   → 多文件时按文件名标注边界后合并（一次最多 6 份、合计 ≤ 50MB）
   → callTeacherModel(system prompt + 数据围栏内的试卷文本)
        → 首次输出不是合法 JSON 时，附上模型输出要求修正一次
   → parseAiPaperResponse：
        JSON 解析 → 题型/选项/答案/测试点校验 → HTML 清洗 → ImportResult
+  → 回填 `[[IMG_n]]` 为 `/api/media/...`，写入 `data/media/`（EMF/WMF 先转白底 JPEG）
   → 前端复用录入预览（错误阻断、警告提示）
   → POST /teacher/papers / PUT /teacher/papers/:id/content（确认后保存到试卷库）
 ```
@@ -288,7 +289,7 @@
 
 - **预览不写库**：模型只产出 `ImportResult`；确认后在试卷库新增或编辑页统一保存，复用与 Word 录入相同的题目校验。
 - **输出视为不可信**：先尝试严格 JSON（允许 Markdown 围栏和首尾说明），再逐题校验题型、选项、答案范围、填空空位与测试点分值；题干/解析/材料统一过 `sanitize`，非法结构记 error 阻断确认。
-- **只处理文本层**：`.doc` / `.docx` 只抽文字，扫描件/图片/PDF 不直接交给模型；文本上限 24,000 字，避免超出常见模型上下文。
+- **图片占位，不把图片交给模型**：`.docx` 正文图片原位变成 `[[IMG_n]]` 占位符，由模型按位置写回题干、选项、解析或材料；服务端再把占位符换成站内媒体地址。EMF/WMF 流程图会转成白底 JPEG。模型只看到文字与占位符，不识别图片内容；`.doc` / `.txt` / `.md` 仍不提取图片，文本上限 24,000 字。
 - **多文件合并**：多份材料按选择顺序合并成同一份试卷，由模型按题号把参考答案匹配回题目；不会产出多份独立试卷。
 - **关闭 DeepSeek 思考**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认先输出思考内容；结构化调用显式关闭，否则思考过程可能耗尽 `max_tokens`，正文为空或 JSON 被截断。
 - **一次修复**：首次输出不是合法 JSON 时把原输出和修复要求追加到对话再请求一次；仍失败返回 422，不无限重试。
@@ -306,7 +307,7 @@
 | `exams` | title, teacher_id, status, duration_min, start_at, end_at, results_published, sections_json | 状态机 draft↔published→closed（published 无人作答可撤回 draft）；大题材料存 `sections_json` |
 | `exam_audiences` | exam_id (PK), type, class_ids_json | 发布范围快照：`school` 或 `classes`；没有记录表示旧版考试，对所有启用学生可见 |
 | `exam_participants` | exam_id, student_id (PK), class_id, class_name | 发布瞬间固定的应考名单，含当时的班级名，后续调班不影响本场 |
-| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | 答案与代码配置存 JSON；`needs_manual` 在录入/新增时算好 |
+| `questions` | exam_id, seq, type, stem_html, score, options_json, answer_json, explanation_html, code_spec_json, section_index, needs_manual | `options_json` 可带选项图片；答案与代码配置存 JSON；`needs_manual` 在录入/新增时算好 |
 | `test_cases` | question_id, seq, stdin, expected_stdout, score, visible | visible=1 学生可见 |
 | `submissions` | exam_id, student_id, status, auto_score, final_score, started_at, submitted_at, graded_at | `UNIQUE(exam_id, student_id)`；状态 in_progress / submitted / grading / graded / discarded |
 | `answers` | submission_id, question_id, raw_json, auto_score, auto_detail_json, final_score, comment | `UNIQUE(submission_id, question_id)` |

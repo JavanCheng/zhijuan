@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { ROOT } from './db.ts';
 import { HttpError } from './http.ts';
 import { parseExamWord, type ImportFile } from './import/docx.ts';
-import { extractAiPaperText, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
+import { extractAiPaperContent, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
+import { resolveAiInputImages, type AiInputImage } from './import/ai-images.ts';
 import { externalizeHtmlImages, externalizeQuestionImages } from './media.ts';
 import { AI_PAPER_MAX_BYTES, AI_PAPER_MAX_FILES } from '../shared/ai.ts';
 import type { ImportResult } from '../shared/types.ts';
@@ -57,6 +58,8 @@ export async function parseWordPaperRequest(req: FastifyRequest): Promise<Import
 export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number): Promise<ImportResult> {
   let text = '';
   let source = '文本内容';
+  const images: AiInputImage[] = [];
+  let failedImages = 0;
 
   if (req.isMultipart()) {
     const uploads: Array<{ filename: string; buffer: Buffer }> = [];
@@ -76,8 +79,13 @@ export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number
     if (!uploads.length) throw new HttpError(400, '请上传试卷文件');
 
     const texts: Array<{ filename: string; text: string }> = [];
+    let nextImageId = 1;
     for (const upload of uploads) {
-      texts.push({ filename: upload.filename, text: await extractAiPaperText(upload.buffer, upload.filename) });
+      const extracted = await extractAiPaperContent(upload.buffer, upload.filename, nextImageId);
+      texts.push({ filename: upload.filename, text: extracted.text });
+      images.push(...extracted.images);
+      failedImages += extracted.failedImages;
+      nextImageId = images.length + 1;
     }
     source = texts.map((item) => item.filename).join(' + ');
     text = texts.length === 1
@@ -96,7 +104,15 @@ export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number
   }
 
   const { result, model, latencyMs } = await generateAiPaper(teacherId, text);
+  const restoredImages = resolveAiInputImages(result, images);
   result.notes.unshift(`AI 解析完成：${source} · 模型 ${model} · 用时 ${(latencyMs / 1000).toFixed(1)} 秒`);
+  if (images.length || failedImages) {
+    const parts = [`已恢复 ${restoredImages.placed} 张图片`];
+    if (restoredImages.unused) parts.push(`${restoredImages.unused} 张未能定位到题目正文`);
+    const failed = failedImages + restoredImages.failed;
+    if (failed) parts.push(`${failed} 张图片无法转换或无法保存`);
+    result.notes.push(parts.join('；'));
+  }
   result.notes.push('AI 解析结果仅供参考，请逐题核对题干、答案与分值后再确认录入。');
   return result;
 }

@@ -83,6 +83,7 @@
 .teacher-paper-option { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--paper-line); border-radius: 9px; font-size: 13px; }
 .teacher-paper-option.is-reference { border-color: var(--paper-answer-line); background: var(--paper-answer-bg); }
 .teacher-paper-option-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.teacher-paper-option-text .ui-option-images { margin-top: 6px; }
 .teacher-paper-indicator { display: inline-grid; place-items: center; flex: 0 0 15px; width: 15px; height: 15px; align-self: flex-start; margin-top: 2px; border: 1px solid var(--paper-line); border-radius: 50%; font-size: 9px; }
 .teacher-paper-indicator.is-multiple { border-radius: 4px; }
 .teacher-paper-option.is-reference .teacher-paper-indicator { color: var(--ui-status-success-text); border-color: var(--paper-answer-line); }

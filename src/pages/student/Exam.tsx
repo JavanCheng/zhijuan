@@ -18,7 +18,7 @@ import { ArrowLeftOutlined, ClockCircleOutlined, CodeOutlined } from '@ant-desig
 import { api, post, put } from '../../api';
 import type { QuestionStudent, StudentAnswer, StudentExamPage } from '../../../shared/types';
 import { isAnswered } from '../../../shared/grading';
-import { EmptyState, IconButton, TypeTag, Page, SectionMaterial } from '../../ui';
+import { EmptyState, IconButton, OptionImages, TypeTag, Page, SectionMaterial } from '../../ui';
 import { formatCountdown, scoreText } from '../../format';
 
 const { Text } = Typography;
@@ -52,6 +52,7 @@ function QuestionInput({
           <Radio key={option.key} value={option.key} style={{ margin: 0 }}>
             <span className="mr-2 font-semibold text-ui-primary">{option.key}</span>
             {option.text}
+            <OptionImages images={option.images} optionKey={option.key} />
           </Radio>
         ))}
       </Radio.Group>
@@ -69,6 +70,7 @@ function QuestionInput({
           <Checkbox key={option.key} value={option.key} style={{ margin: 0 }}>
             <span className="mr-2 font-semibold text-ui-primary">{option.key}</span>
             {option.text}
+            <OptionImages images={option.images} optionKey={option.key} />
           </Checkbox>
         ))}
       </Checkbox.Group>

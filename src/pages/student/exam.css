@@ -10,3 +10,7 @@
   color: var(--ui-status-danger-text);
   font-weight: 600;
 }
+
+.option-list .ui-option-images {
+  margin-top: 6px;
+}

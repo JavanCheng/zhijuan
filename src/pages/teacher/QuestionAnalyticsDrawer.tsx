@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Button, Drawer, Progress } from 'antd';
 import type { QuestionAnalytics, StudentAnalytics } from '../../../shared/types';
-import { Pill, StatCard, TypeTag } from '../../ui';
+import { OptionImages, Pill, StatCard, TypeTag } from '../../ui';
 import { formatAnswerSpec, scoreText, typeLabel } from '../../format';
 
 const percent = (score: number, total: number) => (total > 0 ? Math.round((score / total) * 1000) / 10 : 0);
@@ -167,6 +167,7 @@ export function QuestionAnalyticsDrawer({
                       <div className="min-w-0">
                         <strong>{option.key}</strong>
                         <span>{option.text}</span>
+                        <OptionImages className="mt-1" images={option.images} optionKey={option.key} />
                       </div>
                       <div className="flex flex-none items-center gap-2">
                         {option.correct ? <Pill tone="green">正确</Pill> : null}

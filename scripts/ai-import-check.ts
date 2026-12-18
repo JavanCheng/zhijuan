@@ -67,9 +67,24 @@ const mock = http.createServer((req, res) => {
     const prompt = (payload.messages ?? []).map((message) => message.content ?? '').join('\n');
     lastPrompt = prompt;
     const repairing = prompt.includes('上面的输出不是合法的约定 JSON');
+    const mockPaper = prompt.includes('AI 图片导入自检卷')
+      ? {
+        ...MOCK_PAPER,
+        questions: [
+          {
+            ...MOCK_PAPER.questions[0],
+            stem: `${MOCK_PAPER.questions[0].stem} [[IMG_1]]`,
+            options: MOCK_PAPER.questions[0].options.map((option, index) => (
+              index === 0 ? { ...option, text: '[[IMG_2]]' } : option
+            )),
+          },
+          ...MOCK_PAPER.questions.slice(1),
+        ],
+      }
+      : MOCK_PAPER;
     const content = prompt.includes('触发坏响应') || (prompt.includes('触发修复成功') && !repairing)
       ? '抱歉，我无法按要求输出 JSON。'
-      : JSON.stringify(MOCK_PAPER);
+      : JSON.stringify(mockPaper);
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ model: 'mock-paper', choices: [{ index: 0, message: { role: 'assistant', content } }] }));
   });
@@ -119,7 +134,14 @@ async function api<T = unknown>(method: string, url: string, body?: unknown): Pr
 
 interface ImportPreview {
   title: string | null;
-  questions: Array<{ type: string; answer: { kind: string; blanks?: string[][]; keys?: string[] }; testCases: Array<{ expectedStdout: string }>; needsManual: boolean }>;
+  questions: Array<{
+    type: string;
+    stemHtml: string;
+    options: Array<{ key: string; text: string; images?: string[] }>;
+    answer: { kind: string; blanks?: string[][]; keys?: string[] };
+    testCases: Array<{ expectedStdout: string }>;
+    needsManual: boolean;
+  }>;
   sections: Array<{ title: string }>;
   counts: { total: number; errors: number; warnings: number; totalScore: number };
   notes: string[];
@@ -194,6 +216,46 @@ try {
       && lastPrompt.includes('信息科技基础测评')
       && lastPrompt.includes('旧版 Word 导入自检卷'),
     `status=${fromMultiple.status}`,
+  );
+
+  const imageForm = new FormData();
+  imageForm.append('file', new Blob([fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'ai-images.docx'))],
+    { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'ai-images.docx');
+  const fromImages = await api<ImportPreview>('POST', '/teacher/papers/ai-import', imageForm);
+  const imageUrl = fromImages.json.questions?.[0]?.stemHtml.match(/<img\b[^>]*\bsrc="([^"]+)"/)?.[1] ?? '';
+  check(
+    'AI .docx 题干图片原位恢复',
+    fromImages.status === 200
+      && fromImages.json.questions?.[0]?.stemHtml.includes('<img')
+      && imageUrl.startsWith('/api/media/')
+      && fromImages.json.notes?.some((note) => note.includes('已恢复 2 张图片')),
+    `status=${fromImages.status} url=${imageUrl}`,
+  );
+  check(
+    'AI .docx 选项图片原位恢复',
+    fromImages.json.questions?.[0]?.options?.[0]?.text === ''
+      && fromImages.json.questions?.[0]?.options?.[0]?.images?.length === 1,
+    JSON.stringify(fromImages.json.questions?.[0]?.options?.[0]),
+  );
+  const imageResponse = imageUrl ? await fetch(`${BASE}${imageUrl}`) : null;
+  check('恢复后的图片可通过媒体接口读取', imageResponse?.ok === true && imageResponse.headers.get('content-type') === 'image/png', `status=${imageResponse?.status}`);
+
+  const savedImagePaper = await api<{
+    ok: boolean;
+    paper: { questions: Array<{ stemHtml: string; options: Array<{ images?: string[] }> }> };
+  }>('POST', '/teacher/papers', {
+    title: 'AI 图片保存自检',
+    description: '',
+    tags: [],
+    questions: fromImages.json.questions,
+    sections: fromImages.json.sections,
+  });
+  check(
+    '保存试卷后题干与选项图片仍保留',
+    savedImagePaper.status === 200
+      && savedImagePaper.json.paper.questions[0]?.stemHtml.includes('<img')
+      && savedImagePaper.json.paper.questions[0]?.options[0]?.images?.length === 1,
+    `status=${savedImagePaper.status}`,
   );
 
   const repaired = await api<ImportPreview>('POST', '/teacher/papers/ai-import', { text: '触发修复成功：第一次返回坏 JSON，第二次要求修正，至少二十个字。' });

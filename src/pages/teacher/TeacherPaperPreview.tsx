@@ -3,6 +3,7 @@ import { ArrowLeftOutlined, CalendarOutlined, CheckOutlined, ClockCircleOutlined
 import { Button } from 'antd';
 import type { ExamStatus, QuestionSection, QuestionTeacher } from '../../../shared/types';
 import { formatDate, scoreText, typeLabel } from '../../format';
+import { OptionImages } from '../../ui';
 import './teacher-paper-preview.css';
 
 export interface PreviewPaper {
@@ -70,7 +71,7 @@ function NoReference({ children }: { children?: string }) {
 }
 
 function OptionRows({ options, keys, multiple = false }: {
-  options: { key: string; text: string }[];
+  options: { key: string; text: string; images?: string[] }[];
   keys: string[];
   multiple?: boolean;
 }) {
@@ -88,7 +89,10 @@ function OptionRows({ options, keys, multiple = false }: {
                 {chosen && <CheckOutlined />}
               </span>
               {option.key !== option.text && <strong>{option.key}</strong>}
-              <span className="teacher-paper-option-text">{option.text}</span>
+              <span className="teacher-paper-option-text">
+                {option.text}
+                <OptionImages images={option.images} optionKey={option.key} />
+              </span>
               {chosen && <span className="teacher-paper-option-label">参考答案</span>}
             </li>
           );

@@ -22,6 +22,8 @@ export type SubmissionStatus = 'in_progress' | 'submitted' | 'grading' | 'graded
 export interface Option {
   key: string;
   text: string;
+  /** 选项文字之外的图片（Word / AI 导入的图示），站内媒体地址。 */
+  images?: string[];
 }
 
 /**
@@ -422,6 +424,7 @@ export interface StudentAnalytics {
 export interface QuestionOptionAnalytics {
   key: string;
   text: string;
+  images?: string[];
   count: number;
   rate: number;
   correct: boolean;

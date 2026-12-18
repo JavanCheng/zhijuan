@@ -16,7 +16,7 @@ import {
 import { ArrowLeftOutlined, CheckCircleFilled, CloseCircleFilled, SaveOutlined } from '@ant-design/icons';
 import { api, patch } from '../../api';
 import type { GradeDetail, QuestionTeacher, SubmissionDetailTeacher } from '../../../shared/types';
-import { EmptyState, Page, PageHeader, Pill, SectionMaterial, SubmissionStatusTag, TypeTag } from '../../ui';
+import { EmptyState, OptionImages, Page, PageHeader, Pill, SectionMaterial, SubmissionStatusTag, TypeTag } from '../../ui';
 import { formatAnswerSpec, formatDate, formatStudentAnswer, scoreText } from '../../format';
 
 const { Text } = Typography;
@@ -228,7 +228,8 @@ export function TeacherSubmission() {
                     <div className="leading-8 [overflow-wrap:anywhere]">
                       {q.options.map((o) => (
                         <div key={o.key}>
-                          {o.key}. {o.text}
+                          <div>{o.key}. {o.text}</div>
+                          <OptionImages images={o.images} optionKey={o.key} />
                         </div>
                       ))}
                     </div>

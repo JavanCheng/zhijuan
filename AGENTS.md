@@ -41,7 +41,7 @@ server/                 后端（Fastify）
   resources.ts          内置教学资源登记、文件读取
   media.ts              data URI 图片外置、内容哈希落盘
   ai.ts                 AI 配置加解密、连接测试、callTeacherModel
-  import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷录入）、legacy-doc（旧版 .doc）、html、students、type-map
+  import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷录入）、ai-images（AI 图片回填）、legacy-doc（旧版 .doc）、html、students、type-map
   runner/run.ts         子进程执行器（Python / Node，环境变量白名单）
   grading/worker.ts     400ms 轮询评分队列、自动定分、AI 初评调度
   grading/ai-grade.ts   主观题 AI 初评：提示词、JSON 校验、失败回退
@@ -207,6 +207,7 @@ runtime/                内置 Python（gitignored，可选）
 - **登录限流**：认证接口按「IP + 接口 + 登录身份」限流；浏览器回归里大量重复登录可能触发 429，测试时注意换临时实例或降低次数。
 - **旧演示数据清理**：`db.ts` 只在「无考试、无提交、班级与学生恰好是旧演示种子」时清理；不要恢复自动灌入演示班级的逻辑。
 - **旧版 .doc**：由 `word-extractor` 读正文文字再接入统一的模板 / 真实卷解析器；不支持提取图片与复杂版式，预览必须提示。不要改成依赖本机 Office / LibreOffice 转换。
+- **AI 录入的 .docx 图片**：抽取时原位转成 `[[IMG_n]]`，模型只负责把占位符写回题干 / 选项，服务端随后外置到 `/api/media/`；EMF/WMF 用 `emf-converter` 转白底 JPEG。不要把 `.docx` AI 流程改回只调 `extractRawText`。
 - **不要提交**：`data/`、`runtime/`、`dist/`、`shots/`、`audit/`、`*.log`（见 `.gitignore`）。
 
 ## 10. 完成定义

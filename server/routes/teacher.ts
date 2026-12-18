@@ -11,7 +11,7 @@ import { capturePaperFromExam, paperLinkForExam } from '../papers.ts';
 import { loadExamRoster } from '../exam-roster.ts';
 import { externalizeHtmlImages, externalizeQuestionImages, saveImageBuffer } from '../media.ts';
 import { parseWordPaperRequest } from '../paper-import.ts';
-import { questionSchema, questionsPayloadSchema } from '../question-content.ts';
+import { optionImagesSchema, questionSchema, questionsPayloadSchema } from '../question-content.ts';
 import type { AnswerSpec, ExamDetailTeacher, ExamListItemTeacher, GradeDetail, QuestionTeacher, SubmissionRow } from '../../shared/types.ts';
 
 function examStats(examId: number): { totalScore: number; questionCount: number } {
@@ -287,7 +287,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     if (q.type === 'single' || q.type === 'multiple') {
       if (q.options.length < 2) throw new HttpError(400, '选择题至少需要两个选项');
       if (new Set(q.options.map((option) => option.key)).size !== q.options.length) throw new HttpError(400, '选项编号不能重复');
-      if (q.options.some((option) => !option.text.trim())) throw new HttpError(400, '选项内容不能为空');
+      if (q.options.some((option) => !option.text.trim() && !option.images?.length)) throw new HttpError(400, '选项内容不能为空');
       if (answer?.kind !== 'choice' || !answer.keys.length) throw new HttpError(400, '请选择参考答案');
       if (new Set(answer.keys).size !== answer.keys.length) throw new HttpError(400, '参考答案不能重复');
       if (answer.keys.some((key) => !q.options.some((option) => option.key === key))) throw new HttpError(400, '参考答案不在选项中');
@@ -361,7 +361,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
       stemHtml: z.string().max(18_000_000).optional(),
       explanationHtml: z.string().max(4_000_000).nullable().optional(),
       score: z.number().positive().max(200).optional(),
-      options: z.array(z.object({ key: z.string().min(1).max(24), text: z.string().trim().min(1).max(4000) })).max(80).optional(),
+      options: z.array(z.object({ key: z.string().min(1).max(24), text: z.string().trim().max(4000), images: optionImagesSchema.optional() })).max(80).optional(),
       answer: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('choice'), keys: z.array(z.string()).min(1).max(80), missedDeduct: z.number().nonnegative().optional() }),
         z.object({ kind: z.literal('bool'), value: z.boolean() }),
@@ -375,6 +375,7 @@ export async function teacherRoutes(app: FastifyInstance): Promise<void> {
     const options = data.options ?? question.options;
     const answer = data.answer ?? question.answer;
     const score = data.score ?? question.score;
+    if (options.some((option) => !option.text.trim() && !option.images?.length)) throw new HttpError(400, '选项内容不能为空');
     if (new Set(options.map((option) => option.key)).size !== options.length) throw new HttpError(400, '选项编号不能重复');
     if (data.answer !== undefined || data.options !== undefined) {
       const kindForType = { single: 'choice', multiple: 'choice', truefalse: 'bool', fill: 'fill', short: 'reference', code: 'reference' } as const;

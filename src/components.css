@@ -147,6 +147,27 @@
   background: var(--ui-surface-default);
 }
 
+.ui-option-images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ui-option-images img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 360px);
+  height: auto;
+  max-height: 240px;
+  object-fit: contain;
+  border: 1px solid var(--ui-border-default);
+  border-radius: 6px;
+  background: var(--ui-surface-default);
+}
+
 /* 图表面板的 body 默认带 padding，交给 TableSurface 统一控制。 */
 .chart-card-body.ui-table-host {
   padding: 0;

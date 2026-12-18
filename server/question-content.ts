@@ -24,11 +24,14 @@ const sectionSchema = z.object({
   html: z.string().default(''),
 });
 
+export const optionImageUrlSchema = z.string().regex(/^\/api\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp|bmp)$/);
+export const optionImagesSchema = z.array(optionImageUrlSchema).max(8);
+
 export const questionSchema = z.object({
   type: z.enum(QUESTION_TYPES),
   stemHtml: z.string(),
   score: z.number().positive(),
-  options: z.array(z.object({ key: z.string(), text: z.string() })).default([]),
+  options: z.array(z.object({ key: z.string(), text: z.string(), images: optionImagesSchema.optional() })).default([]),
   answer: z.any(),
   explanationHtml: z.string().nullable().optional(),
   codeSpec: codeSpecSchema.nullable().optional(),

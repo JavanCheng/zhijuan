@@ -3,7 +3,7 @@ import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Upload
 import { PictureOutlined } from '@ant-design/icons';
 import type { AnswerSpec, Option, QuestionTeacher } from '../../../shared/types';
 import { patch } from '../../api';
-import { TypeTag } from '../../ui';
+import { OptionImages, TypeTag } from '../../ui';
 import { IMAGE_ACCEPT, uploadQuestionImage } from './image-upload';
 
 const EditableHtml = memo(function EditableHtml({ label, initial, target, onPasteImages, onSelectionChange }: {
@@ -112,7 +112,7 @@ export function QuestionEditor({ question, onCancel, onSaved, onSave }: {
     }
     let answer: AnswerSpec = { kind: 'none' };
     if (question.type === 'single' || question.type === 'multiple') {
-      if (options.some((option) => !option.text.trim()) || keys.length === 0) { setError('请填写选项并勾选参考答案。'); return; }
+      if (options.some((option) => !option.text.trim() && !option.images?.length) || keys.length === 0) { setError('请填写选项并勾选参考答案。'); return; }
       answer = { ...(original?.kind === 'choice' ? original : {}), kind: 'choice', keys };
     } else if (question.type === 'truefalse') {
       if (truth == null) { setError('请选择正确或错误。'); return; }
@@ -164,12 +164,15 @@ export function QuestionEditor({ question, onCancel, onSaved, onSave }: {
       <Form.Item label="分值" className="!mb-0"><InputNumber aria-label="分值" min={0.01} max={200} value={score} onChange={setScore} /></Form.Item>
       {question.type === 'single' || question.type === 'multiple' ? <div className="paper-edit-field">
         <span className="paper-edit-label">选项与参考答案</span>
-        {options.map((option, i) => <div className="paper-edit-option" key={option.key}>
-          <Checkbox aria-label={`将 ${option.key} 设为参考答案`} checked={keys.includes(option.key)} onChange={(event) => {
-            const checked = event.target.checked;
-            setKeys((previous) => checked ? (question.type === 'single' ? [option.key] : [...previous, option.key]) : previous.filter((key) => key !== option.key));
-          }}>{option.key}</Checkbox>
-          <Input aria-label={`选项 ${option.key}`} value={option.text} onChange={(event) => setOptions((previous) => previous.map((item, index) => index === i ? { ...item, text: event.target.value } : item))} />
+        {options.map((option, i) => <div className="grid gap-1.5" key={option.key}>
+          <div className="paper-edit-option">
+            <Checkbox aria-label={`将 ${option.key} 设为参考答案`} checked={keys.includes(option.key)} onChange={(event) => {
+              const checked = event.target.checked;
+              setKeys((previous) => checked ? (question.type === 'single' ? [option.key] : [...previous, option.key]) : previous.filter((key) => key !== option.key));
+            }}>{option.key}</Checkbox>
+            <Input aria-label={`选项 ${option.key}`} value={option.text} placeholder={option.images?.length ? '可补充选项文字（留空则仅显示图片）' : undefined} onChange={(event) => setOptions((previous) => previous.map((item, index) => index === i ? { ...item, text: event.target.value } : item))} />
+          </div>
+          <OptionImages images={option.images} optionKey={option.key} />
         </div>)}
       </div> : question.type === 'truefalse' ? <div className="paper-edit-field">
         <span className="paper-edit-label">参考答案</span>
