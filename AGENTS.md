@@ -216,5 +216,6 @@ runtime/                内置 Python（gitignored，可选）
 - 涉及 UI 的改动跑过 `ui-design-check` 或对应浏览器脚本（并检查截图）；
 - README（功能 / 命令 / 接口 / 限制）、`docs/architecture.md`（流程 / 模型）、`docs/word-template.md`（解析规则）、`docs/ui-design.md`（样式规范）中受影响的文档已同步；
 - 没有把运行时数据、密钥、日志或临时截图带进提交。
+- 推送必须双远端：每次推送同一分支都要同时更新 GitHub（`origin`，`git@github.com:JavanCheng/zhijuan.git`）和 Gitee（`gitee`，`https://gitee.com/aplee/zhijuan.git`），两边都成功才算完成；只推一边或任一边失败都不算完成，推送后核对两边远端的提交一致。新环境缺少 `gitee` 远端时先执行 `git remote add gitee https://gitee.com/aplee/zhijuan.git`，常用推送命令为 `git push origin <branch>` 和 `git push gitee <branch>`。
 
 文档地图：用户向 → [README.md](README.md)；架构 → [docs/architecture.md](docs/architecture.md)；Word 语法 → [docs/word-template.md](docs/word-template.md)；UI → [docs/ui-design.md](docs/ui-design.md)。
