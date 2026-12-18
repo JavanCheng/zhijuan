@@ -512,6 +512,7 @@ export async function generateAiPaper(teacherId: number, text: string): Promise<
         temperature: 0.2,
         maxTokens: AI_MAX_TOKENS,
         timeoutMs: AI_TIMEOUT_MS,
+        thinking: 'disabled',
       });
     } catch (error) {
       throw mapAiError(error);

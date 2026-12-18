@@ -282,7 +282,7 @@ export async function aiGradeManualAnswers(
             }, null, 2),
           },
         ],
-        { temperature: 0.1, maxTokens: AI_MAX_TOKENS, timeoutMs: AI_TIMEOUT_MS },
+        { temperature: 0.1, maxTokens: AI_MAX_TOKENS, timeoutMs: AI_TIMEOUT_MS, thinking: 'disabled' },
       );
       const grades = parseGradeResponse(result.text);
       if (!grades) {

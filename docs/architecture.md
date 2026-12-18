@@ -262,6 +262,7 @@
 - **Key 不明文落库**：API Key 用 AES-256-GCM 加密，密钥由 `data/.secret` 派生；接口和页面只返回末四位提示，保存/测试都不回显 Key。
 - **统一调用入口**：其他功能只依赖 `callTeacherModel`，不直接拼 HTTP 或读表；未配置时返回可展示的「请先在 AI 设置中配置」错误。
 - **协议可选**：支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini GenerateContent 四种协议；协议决定请求地址、鉴权头和响应解析方式。
+- **DeepSeek 思考模式**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认开启思考模式，`reasoning_content` 会先消耗 `max_tokens`，导致正文为空或 JSON 截断。AI 试卷录入与主观题初评只读取 `content`，因此只对官方 DeepSeek 的这两个模型显式传 `thinking: { type: 'disabled' }`；其他协议不带该字段。
 - **自定义地址**：不预置服务商，教师直接填写地址和模型；OpenAI 兼容协议同时覆盖 Ollama、vLLM、学校自建网关等。
 - **地址归一**：`baseUrl` 去掉末尾斜杠后，按协议补全 `/chat/completions`、`/responses`、`/v1/messages` 或 `/v1beta/models/<model>:generateContent`；只接受 http/https，且拒绝带账号密码、查询参数或锚点。
 - **测试连接**：发送一条最小对话请求（20 秒超时），失败时展示服务端返回的错误；只有与已保存配置一致时才记录测试状态。
@@ -289,6 +290,7 @@
 - **输出视为不可信**：先尝试严格 JSON（允许 Markdown 围栏和首尾说明），再逐题校验题型、选项、答案范围、填空空位与测试点分值；题干/解析/材料统一过 `sanitize`，非法结构记 error 阻断确认。
 - **只处理文本层**：`.doc` / `.docx` 只抽文字，扫描件/图片/PDF 不直接交给模型；文本上限 24,000 字，避免超出常见模型上下文。
 - **多文件合并**：多份材料按选择顺序合并成同一份试卷，由模型按题号把参考答案匹配回题目；不会产出多份独立试卷。
+- **关闭 DeepSeek 思考**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认先输出思考内容；结构化调用显式关闭，否则思考过程可能耗尽 `max_tokens`，正文为空或 JSON 被截断。
 - **一次修复**：首次输出不是合法 JSON 时把原输出和修复要求追加到对话再请求一次；仍失败返回 422，不无限重试。
 - **分值兜底**：缺失分值按题型默认值处理并给 warning；测试点合计超过题目分值时按比例压缩，少于题目分值时提示剩余分数无法获得。
 - **复用配置**：未配置模型时返回「请先在 AI 设置中配置」；模型、Key 与请求都由服务端处理，Key 不出现在响应或日志里。

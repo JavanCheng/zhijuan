@@ -5,7 +5,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { get, nowIso, run } from './db.ts';
 import { cookieSecret } from './auth.ts';
 import type { AiConfigPublic, AiProtocol, AiTestResult } from '../shared/ai.ts';
-import { AI_PROTOCOL_IDS, aiRequestUrl } from '../shared/ai.ts';
+import { AI_PROTOCOL_IDS, aiRequestUrl, isDeepSeekThinkingModel } from '../shared/ai.ts';
 
 export class AiConfigError extends Error {
   status = 400;
@@ -41,6 +41,8 @@ export interface AiChatOptions {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  /** DeepSeek 官方思考模型可显式关闭思考；其他模型会忽略此参数。 */
+  thinking?: 'enabled' | 'disabled';
 }
 
 export interface AiChatResult {
@@ -354,6 +356,9 @@ function buildProviderRequest(
       model: config.model,
       messages,
       stream: false,
+      ...(options.thinking && isDeepSeekThinkingModel(config.protocol, config.baseUrl, config.model)
+        ? { thinking: { type: options.thinking } }
+        : {}),
       ...(options.temperature != null ? { temperature: options.temperature } : {}),
       ...(options.maxTokens != null ? { max_tokens: options.maxTokens } : {}),
     },
@@ -387,6 +392,16 @@ async function requestChat(
     const content = textOf(json, config.protocol).trim();
     if (!content) {
       const blocked = (json as { promptFeedback?: { blockReason?: unknown } }).promptFeedback?.blockReason;
+      const choice = (json as {
+        choices?: Array<{ finish_reason?: unknown; message?: { reasoning_content?: unknown } }>;
+      }).choices?.[0];
+      const hasReasoning = typeof choice?.message?.reasoning_content === 'string' && Boolean(choice.message.reasoning_content.trim());
+      if (hasReasoning) {
+        throw new AiConfigError('模型只返回了思考内容，没有输出最终答案，请重试或关闭模型的思考模式');
+      }
+      if (choice?.finish_reason === 'length') {
+        throw new AiConfigError('模型输出达到长度上限，请缩小试卷规模或提高模型输出上限');
+      }
       throw new AiConfigError(typeof blocked === 'string' ? `模型服务拒绝了这个请求：${blocked}` : '模型服务返回了空内容，请检查模型名称是否可用');
     }
     return { text: content, usage: usageOf(json, config.protocol) };

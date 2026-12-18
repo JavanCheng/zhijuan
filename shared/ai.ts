@@ -47,6 +47,20 @@ export const AI_PROTOCOL_IDS = AI_PROTOCOLS.map((protocol) => protocol.id) as [A
 export const AI_PAPER_MAX_FILES = 6;
 export const AI_PAPER_MAX_BYTES = 50 * 1024 * 1024;
 
+/**
+ * DeepSeek 官方 deepseek-flash / deepseek-v4-pro 默认开启思考模式，会先输出 reasoning_content。
+ * 结构化调用只需要 content；命中这个组合时才能安全地显式传 thinking。
+ */
+export function isDeepSeekThinkingModel(protocol: AiProtocol, baseUrl: string, model: string): boolean {
+  if (protocol !== 'openai') return false;
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.deepseek.com'
+      && ['deepseek-flash', 'deepseek-v4-pro'].includes(model.trim().toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export function aiProtocolMeta(protocol: AiProtocol): AiProtocolMeta {
   return AI_PROTOCOLS.find((item) => item.id === protocol) ?? AI_PROTOCOLS[0];
 }

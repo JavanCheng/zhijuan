@@ -197,6 +197,7 @@ runtime/                内置 Python（gitignored，可选）
 - **主观题 AI 初评**：AI 初评分直接计入最终分并在批改台标注「AI 初评」；教师改分优先。未配置模型或调用失败时自动回退人工评分，不要把失败当成 0 分。
 - **批改台名单**：表格数据源是 `/teacher/exams/:id/roster`，包含发布时固定的全部应考学生（含未开始）；不要再只渲染 `/submissions` 的已开始记录。
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
+- **DeepSeek 思考模式**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认先输出 `reasoning_content` 并占用 `max_tokens`；AI 试卷录入与主观题初评只读 `content`，要传 `thinking: 'disabled'`（仅官方 DeepSeek、仅这两个模型），否则可能空正文或截断 JSON。
 - **AI 输出不可直接信任**：AI 录入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。AI 初评同样只写教师端初评分，失败回退人工；改评分提示词或解析逻辑时补 `ai-grading-check`。
 - **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
 - **代码执行环境**：执行器已清洗环境变量，但仍与服务同用户且无网络隔离；新增运行时环境变量不要放进 runner 白名单，公网部署前仍需容器或系统级隔离。
