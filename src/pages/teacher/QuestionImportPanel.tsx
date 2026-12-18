@@ -63,14 +63,12 @@ export function QuestionImportPanel({
   const [aiFiles, setAiFiles] = useState<File[]>([]);
   const aiFilesRef = useRef<File[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState('');
 
   useEffect(() => {
     setMode(null);
     setFiles({});
     aiFilesRef.current = [];
     setAiFiles([]);
-    setAiError('');
   }, [resetKey]);
 
   function uploadProps(role: 'paper' | 'answer'): UploadProps {
@@ -127,7 +125,6 @@ export function QuestionImportPanel({
 
   function removeAiFile(index: number) {
     setAiFileList(aiFilesRef.current.filter((_, itemIndex) => itemIndex !== index));
-    setAiError('');
   }
 
   function aiUploadProps(): UploadProps {
@@ -160,7 +157,6 @@ export function QuestionImportPanel({
           return Upload.LIST_IGNORE;
         }
         setAiFileList([...current, next]);
-        setAiError('');
         return false;
       },
     };
@@ -177,13 +173,12 @@ export function QuestionImportPanel({
       return;
     }
     setAiLoading(true);
-    setAiError('');
     try {
       const form = new FormData();
       for (const file of aiFilesRef.current) form.append('file', file);
       onPreview(await api<ImportResult>(aiImportPath, { method: 'POST', body: form }));
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
+      void message.error(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
     } finally {
       setAiLoading(false);
     }
@@ -198,7 +193,7 @@ export function QuestionImportPanel({
             type="button"
             className={`question-import-mode${item.recommended ? ' is-recommended' : ''}`}
             aria-pressed={mode === item.value}
-            onClick={() => { setMode(item.value); setAiError(''); }}
+            onClick={() => setMode(item.value)}
           >
             <span className="question-import-mode-icon" aria-hidden>{item.icon}</span>
             <span className="min-w-0">
@@ -307,7 +302,6 @@ export function QuestionImportPanel({
                     />
                   ))}
                 </div>
-                {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <Button
                     type="primary"
