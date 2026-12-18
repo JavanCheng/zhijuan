@@ -92,6 +92,16 @@ try {
   check('每题都带大题归属', parsed.questions.every((q) => q.sectionIndex != null));
   check('题目/答案已合并', !parsed.notes.some((n) => n.includes('没有匹配到参考答案')));
 
+  const legacyForm = new FormData();
+  legacyForm.append(
+    'file',
+    new Blob([fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'legacy-template.doc'))], { type: 'application/msword' }),
+    'legacy-template.doc',
+  );
+  const legacyParsed = await call('POST', '/teacher/papers/import', legacyForm, true);
+  check('旧版 .doc 可通过 HTTP 上传并解析', legacyParsed.counts.total === 3 && legacyParsed.counts.errors === 0, `total=${legacyParsed.counts.total}`);
+  check('旧版 .doc 提示只保留文字', legacyParsed.notes.some((n) => n.includes('.doc') && n.includes('图片')));
+
   const parsedHtml = [...parsed.questions.map((q) => q.stemHtml), ...parsed.sections.map((s) => s.html)].join('\n');
   const imageSrcs = [...parsedHtml.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1]);
   check('试卷图片全部保留', imageSrcs.length === 10, `images=${imageSrcs.length}`);

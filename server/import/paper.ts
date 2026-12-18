@@ -8,7 +8,7 @@
 //   1.<题干>…（单选题，2分）        ← 题号 1..8 每题重新开始
 //   A.数据\t\tB.信息\t\tC.知识      ← 选项卡一行，制表符分隔
 //   …（填空题，6分，每空2分）        ← 逐空分值
-//   参考答案（单独 docx）：
+//   参考答案（单独 Word 文件）：
 //   综合题一（23分）
 //   1.（2分）C
 //   5.（3分）BCD（漏选1个扣1分）
@@ -760,6 +760,7 @@ export async function parseRealPaper(
   paperBuffer: Buffer | null,
   answerBuffer: Buffer | null,
   preparsed?: { blocks: Block[]; warnings: number },
+  answerPreparsed?: { blocks: Block[]; warnings: number } | null,
 ): Promise<ImportResult> {
   const paper = preparsed ?? (await docxToBlocks(paperBuffer as Buffer));
   const result = parsePaperBlocks(paper.blocks, paper.warnings);
@@ -767,7 +768,7 @@ export async function parseRealPaper(
 
   let answerEntries: AnswerEntry[] = [];
   if (answerBuffer) {
-    const keyDoc = await docxToBlocks(answerBuffer);
+    const keyDoc = answerPreparsed ?? (await docxToBlocks(answerBuffer));
     answerEntries = parseAnswerKey(keyDoc.blocks);
     notes.push(`参考答案识别到 ${answerEntries.length} 条`);
   } else {

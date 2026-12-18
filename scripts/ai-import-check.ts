@@ -166,6 +166,18 @@ try {
   const fromFile = await api<ImportPreview>('POST', '/teacher/papers/ai-import', form);
   check('上传 .docx 走 AI 录入', fromFile.status === 200 && fromFile.json.counts?.total === 6, `status=${fromFile.status}`);
 
+  const doc = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'legacy-template.doc'));
+  const docForm = new FormData();
+  docForm.append('file', new Blob([doc], { type: 'application/msword' }), '旧版试卷.doc');
+  const fromLegacyDoc = await api<ImportPreview>('POST', '/teacher/papers/ai-import', docForm);
+  check(
+    '上传 .doc 走 AI 录入',
+    fromLegacyDoc.status === 200
+      && fromLegacyDoc.json.counts?.total === 6
+      && fromLegacyDoc.json.notes?.some((note) => note.includes('旧版试卷.doc')),
+    `status=${fromLegacyDoc.status}`,
+  );
+
   const repaired = await api<ImportPreview>('POST', '/teacher/papers/ai-import', { text: '触发修复成功：第一次返回坏 JSON，第二次要求修正，至少二十个字。' });
   check('坏 JSON 自动修正一次后成功', repaired.status === 200 && repaired.json.counts?.total === 6, `status=${repaired.status}`);
 

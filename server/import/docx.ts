@@ -1,8 +1,9 @@
-// 模板格式（【题型】标记）的 Word 解析：mammoth 转 HTML → 块级状态机 → 结构化题目。
+// 模板格式（【题型】标记）的 Word 解析：Word 转块 → 块级状态机 → 结构化题目。
 // 真实试卷（综合题 + 内联题型 + 独立参考答案）见 paper.ts；本文件负责两套格式的分发。
 import { docxToBlocks, escapeHtml, sanitize, stripTags, type Block } from './html.ts';
 import { DEFAULT_SCORE, LANG_ALIASES, TYPE_ALIASES } from './type-map.ts';
 import { isLegacyTemplate, parseRealPaper } from './paper.ts';
+import { legacyDocToBlocks } from './legacy-doc.ts';
 import type {
   AnswerSpec,
   CodeSpec,
@@ -472,12 +473,17 @@ export interface ImportFile {
 
 const ANSWER_FILE_RE = /答案|参考|answer|key/i;
 
+async function fileToBlocks(file: ImportFile): Promise<{ blocks: Block[]; warnings: number }> {
+  return /\.doc$/i.test(file.filename) ? legacyDocToBlocks(file.buffer) : docxToBlocks(file.buffer);
+}
+
 /**
  * 统一录入入口：
- * - 只有一份 docx：自动识别是「模板格式」还是「真实试卷格式」；
- * - 两份 docx：按文件名把「参考答案」挑出来，真实试卷格式下自动按大题+题号合并。
+ * - 只有一份 Word：自动识别是「模板格式」还是「真实试卷格式」；
+ * - 两份 Word：按文件名把「参考答案」挑出来，真实试卷格式下自动按大题+题号合并；
+ * - .doc 和 .docx 可混用，旧版 .doc 只提取正文文字。
  */
-export async function parseExamDocx(files: ImportFile[]): Promise<ImportResult> {
+export async function parseExamWord(files: ImportFile[]): Promise<ImportResult> {
   if (!files.length) throw new Error('没有收到文件');
 
   let paper = files[0];
@@ -496,15 +502,22 @@ export async function parseExamDocx(files: ImportFile[]): Promise<ImportResult> 
     }
   }
 
-  const { blocks, warnings } = await docxToBlocks(paper.buffer);
+  const paperDoc = await fileToBlocks(paper);
+  const { blocks, warnings } = paperDoc;
+  let result: ImportResult;
   if (isLegacyTemplate(blocks)) {
-    const result = parseLegacyBlocks(blocks, warnings);
+    result = parseLegacyBlocks(blocks, warnings);
     if (answer) result.notes.push('模板格式（【题型】）的答案写在题目文档里，已忽略参考答案文件');
-    return result;
+  } else {
+    const answerDoc = answer ? await fileToBlocks(answer) : null;
+    result = await parseRealPaper(paper.buffer, answer ? answer.buffer : null, paperDoc, answerDoc);
+    if (answer) result.notes.unshift(`已合并参考答案：${answer.filename}`);
   }
-
-  const result = await parseRealPaper(paper.buffer, answer ? answer.buffer : null, { blocks, warnings });
-  if (answer) result.notes.unshift(`已合并参考答案：${answer.filename}`);
+  if ([paper, answer].some((file) => file && /\.doc$/i.test(file.filename))) {
+    result.notes.push('旧版 .doc 只提取正文文字，图片与复杂版式不会保留');
+  }
   return result;
 }
 
+/** 旧调用名保留为别名，避免脚本和外部调用方失效。 */
+export const parseExamDocx = parseExamWord;

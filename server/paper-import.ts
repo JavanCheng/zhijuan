@@ -4,7 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ROOT } from './db.ts';
 import { HttpError } from './http.ts';
-import { parseExamDocx, type ImportFile } from './import/docx.ts';
+import { parseExamWord, type ImportFile } from './import/docx.ts';
 import { extractAiPaperText, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
 import { externalizeHtmlImages, externalizeQuestionImages } from './media.ts';
 import type { ImportResult } from '../shared/types.ts';
@@ -18,7 +18,7 @@ export async function parseWordPaperRequest(req: FastifyRequest): Promise<Import
   if (req.isMultipart()) {
     for await (const part of req.files()) {
       const name = part.filename ?? '';
-      if (name && !/\.docx$/i.test(name)) throw new HttpError(400, `只支持 .docx 格式：${name}`);
+      if (name && !/\.docx?$/i.test(name)) throw new HttpError(400, `只支持 .doc 或 .docx 格式：${name}`);
       const buffer = await part.toBuffer();
       if (!buffer.length) throw new HttpError(400, `文件为空：${name || '未命名'}`);
       if (buffer.length > 20 * 1024 * 1024) throw new HttpError(413, `文件超过 20MB：${name}`);
@@ -40,7 +40,7 @@ export async function parseWordPaperRequest(req: FastifyRequest): Promise<Import
 
   if (!files.length) throw new HttpError(400, '文件为空');
 
-  const result = await parseExamDocx(files);
+  const result = await parseExamWord(files);
   let imageCount = externalizeQuestionImages(result.questions);
   for (const section of result.sections) {
     if (!section.html) continue;

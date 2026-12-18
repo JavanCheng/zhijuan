@@ -7,6 +7,7 @@ import { callTeacherModel, AiConfigError, resolveAiConfig, type AiChatMessage } 
 import { HttpError } from '../http.ts';
 import { DEFAULT_SCORE, LANG_ALIASES, TYPE_ALIASES } from './type-map.ts';
 import { escapeHtml, sanitize, stripTags } from './html.ts';
+import { extractLegacyDocText } from './legacy-doc.ts';
 import type {
   AnswerSpec,
   CodeSpec,
@@ -540,7 +541,7 @@ export async function generateAiPaper(teacherId: number, text: string): Promise<
   }
 }
 
-/** 从上传文件提取纯文本；目前支持 .docx / .txt / .md。 */
+/** 从上传文件提取纯文本；支持 .docx / .doc / .txt / .md。 */
 export async function extractAiPaperText(buffer: Buffer, filename: string): Promise<string> {
   const ext = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase() ?? '';
   let text: string;
@@ -551,10 +552,12 @@ export async function extractAiPaperText(buffer: Buffer, filename: string): Prom
     } catch {
       throw new HttpError(400, '无法读取该 Word 文件，请确认是有效的 .docx');
     }
+  } else if (ext === 'doc') {
+    text = await extractLegacyDocText(buffer);
   } else if (ext === 'txt' || ext === 'md') {
     text = buffer.toString('utf8');
   } else {
-    throw new HttpError(400, 'AI 录入支持 .docx、.txt、.md');
+    throw new HttpError(400, 'AI 录入支持 .doc、.docx、.txt、.md');
   }
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replaceAll('\u0000', '').trim();
 }

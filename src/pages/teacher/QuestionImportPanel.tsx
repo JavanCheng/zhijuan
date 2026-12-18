@@ -74,14 +74,14 @@ export function QuestionImportPanel({
   function uploadProps(role: 'paper' | 'answer'): UploadProps {
     const file = files[role];
     return {
-      accept: '.docx',
+      accept: '.doc,.docx',
       maxCount: 1,
       fileList: file ? [{ uid: role, name: file.name, status: 'done' }] : [],
       showUploadList: false,
       disabled: importing,
       beforeUpload: (next) => {
-        if (!/\.docx$/i.test(next.name)) {
-          void message.warning('请选择 .docx 文件');
+        if (!/\.docx?$/i.test(next.name)) {
+          void message.warning('请选择 .doc 或 .docx 文件');
           return Upload.LIST_IGNORE;
         }
         setFiles((current) => ({ ...current, [role]: next }));
@@ -120,14 +120,14 @@ export function QuestionImportPanel({
 
   function aiUploadProps(): UploadProps {
     return {
-      accept: '.docx,.txt,.md',
+      accept: '.doc,.docx,.txt,.md',
       maxCount: 1,
       fileList: aiFile ? [{ uid: 'ai-paper', name: aiFile.name, status: 'done' }] : [],
       showUploadList: false,
       disabled: aiLoading,
       beforeUpload: (next) => {
-        if (!/\.(docx|txt|md)$/i.test(next.name)) {
-          void message.warning('AI 录入支持 .docx、.txt、.md');
+        if (!/\.(doc|docx|txt|md)$/i.test(next.name)) {
+          void message.warning('AI 录入支持 .doc、.docx、.txt、.md');
           return Upload.LIST_IGNORE;
         }
         if (next.size > 50 * 1024 * 1024) {
@@ -209,7 +209,7 @@ export function QuestionImportPanel({
               <div className="question-import-drop-item">
                 <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
                   <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                  <p className="ant-upload-text">拖入试卷 .docx，或点击选择</p>
+                  <p className="ant-upload-text">拖入试卷 .doc / .docx，或点击选择</p>
                   <p className="ant-upload-hint">答案可写在题后或文末</p>
                 </Upload.Dragger>
                 {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
@@ -237,7 +237,7 @@ export function QuestionImportPanel({
                   <Upload.Dragger {...uploadProps('paper')} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
                     <p className="ant-upload-drag-icon"><InboxOutlined /></p>
                     <p className="ant-upload-text">试卷文件</p>
-                    <p className="ant-upload-hint">题目或完整试卷 .docx</p>
+                    <p className="ant-upload-hint">题目或完整试卷 .doc / .docx</p>
                   </Upload.Dragger>
                   {files.paper ? <SelectedFile file={files.paper} onRemove={() => setFiles((current) => ({ ...current, paper: undefined }))} /> : null}
                 </div>
@@ -273,7 +273,7 @@ export function QuestionImportPanel({
                   <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
                     <p className="ant-upload-drag-icon"><InboxOutlined /></p>
                     <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
-                    <p className="ant-upload-hint">不限排版 · .docx / .txt / .md · 单文件 ≤ 50MB</p>
+                    <p className="ant-upload-hint">不限排版 · .doc / .docx / .txt / .md · 单文件 ≤ 50MB</p>
                   </Upload.Dragger>
                   {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
                 </div>

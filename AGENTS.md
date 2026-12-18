@@ -41,7 +41,7 @@ server/                 后端（Fastify）
   resources.ts          内置教学资源登记、文件读取
   media.ts              data URI 图片外置、内容哈希落盘
   ai.ts                 AI 配置加解密、连接测试、callTeacherModel
-  import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷录入）、html、students、type-map
+  import/               docx（格式分发 + 模板格式）、paper（真实卷）、ai-paper（AI 试卷录入）、legacy-doc（旧版 .doc）、html、students、type-map
   runner/run.ts         子进程执行器（Python / Node，环境变量白名单）
   grading/worker.ts     400ms 轮询评分队列、自动定分、AI 初评调度
   grading/ai-grade.ts   主观题 AI 初评：提示词、JSON 校验、失败回退
@@ -57,7 +57,7 @@ src/                    React 前端
   ui.tsx / format.ts    页面壳、通用组件、展示格式化
   pages/{Login,admin,teacher,student}
 scripts/                解析自检、演示数据、接口与浏览器回归
-tests/                  纯函数单测（判分、名册解析、时长、密码）
+tests/                  单测与解析回归（判分、名册解析、时长、密码、旧版 .doc）
 templates/              题目模板 + 真实试卷样例（试卷 / 参考答案）
 docs/                   架构、Word 语法、UI 规范、界面截图
 .github/workflows/      CI（Node 22.23.5：check + build + 临时库自检）
@@ -156,8 +156,8 @@ runtime/                内置 Python（gitignored，可选）
 | 全量检查 | `pnpm check` | 无（typecheck + Oxlint + 单测） |
 | 类型 | `pnpm typecheck` | 无 |
 | 静态检查 | `pnpm lint` | 无 |
-| 纯函数单测 | `pnpm test` | 无 |
-| Word 解析 | `pnpm import:test`（可带两份 docx） | 无 |
+| 单元与解析测试 | `pnpm test` | 无 |
+| Word 解析 | `pnpm import:test`（可带两份 Word 文件，支持 `.docx` / `.doc`） | 无 |
 | AI 配置加密 / 连接 | `pnpm ai:check` | 无（临时库 + 本地 mock） |
 | AI 试卷录入 | `pnpm ai:import-check` | 无（临时库 + 本地 mock，:8797 / :8803） |
 | AI 主观题初评 | `pnpm ai:grading-check` | 无（临时库 + 本地 mock） |
@@ -205,6 +205,7 @@ runtime/                内置 Python（gitignored，可选）
 - **名册 CSV**：CSV 先按 UTF-8 解码，失败再按 GBK 重试；不要改回直接把 CSV 当二进制交给 SheetJS，否则中文表头会乱码并把表头当成学生。
 - **登录限流**：认证接口按「IP + 接口 + 登录身份」限流；浏览器回归里大量重复登录可能触发 429，测试时注意换临时实例或降低次数。
 - **旧演示数据清理**：`db.ts` 只在「无考试、无提交、班级与学生恰好是旧演示种子」时清理；不要恢复自动灌入演示班级的逻辑。
+- **旧版 .doc**：由 `word-extractor` 读正文文字再接入统一的模板 / 真实卷解析器；不支持提取图片与复杂版式，预览必须提示。不要改成依赖本机 Office / LibreOffice 转换。
 - **不要提交**：`data/`、`runtime/`、`dist/`、`shots/`、`audit/`、`*.log`（见 `.gitignore`）。
 
 ## 10. 完成定义
