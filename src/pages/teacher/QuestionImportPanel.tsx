@@ -18,6 +18,7 @@ import { api, post } from '../../api';
 import { Pill } from '../../ui';
 
 type ImportMode = 'standard' | 'split' | 'ai';
+type AiImportResponse = ImportResult & { sourceText?: string };
 
 function SelectedFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   return (
@@ -38,6 +39,7 @@ const MODES: Array<{ value: ImportMode; title: string; description: string; icon
 export function QuestionImportPanel({
   importPath,
   aiImportPath,
+  aiValidatePath,
   hasQuestions,
   aiConfig,
   aiConfigLoaded,
@@ -48,6 +50,7 @@ export function QuestionImportPanel({
 }: {
   importPath: string;
   aiImportPath: string;
+  aiValidatePath: string;
   hasQuestions: boolean;
   aiConfig: AiConfigPublic | null;
   aiConfigLoaded: boolean;
@@ -63,6 +66,7 @@ export function QuestionImportPanel({
   const [aiFiles, setAiFiles] = useState<File[]>([]);
   const aiFilesRef = useRef<File[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiStage, setAiStage] = useState<'parse' | 'validate' | null>(null);
 
   useEffect(() => {
     setMode(null);
@@ -173,14 +177,26 @@ export function QuestionImportPanel({
       return;
     }
     setAiLoading(true);
+    setAiStage('parse');
     try {
       const form = new FormData();
       for (const file of aiFilesRef.current) form.append('file', file);
-      onPreview(await api<ImportResult>(aiImportPath, { method: 'POST', body: form }));
+      const initial = await api<AiImportResponse>(aiImportPath, { method: 'POST', body: form });
+      if (!initial.sourceText) {
+        onPreview(initial);
+        return;
+      }
+      setAiStage('validate');
+      const { sourceText, ...parsed } = initial;
+      onPreview(await api<ImportResult>(aiValidatePath, {
+        method: 'POST',
+        body: { text: sourceText, result: parsed },
+      }));
     } catch (err) {
       void message.error(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
     } finally {
       setAiLoading(false);
+      setAiStage(null);
     }
   }
 
@@ -312,8 +328,23 @@ export function QuestionImportPanel({
                   >
                     AI 解析并预览
                   </Button>
-                  <span className="text-[11.5px] text-ui-tertiary">约 10–60 秒，结果需核对</span>
+                  <span className="text-[11.5px] text-ui-tertiary">约 20–120 秒，结果需核对</span>
                 </div>
+                {aiLoading ? (
+                  <div className="question-import-ai-progress" role="status" aria-live="polite">
+                    <Spin size="small" />
+                    <div>
+                      <div className="font-medium text-ui-primary">
+                        {aiStage === 'validate' ? 'AI 正在校验导入结果…' : 'AI 正在解析原卷…'}
+                      </div>
+                      <div className="mt-1 text-[11.5px] leading-5 text-ui-secondary">
+                        {aiStage === 'validate'
+                          ? '正在对照原卷逐项复核题干、选项、答案、分值与解析，遗漏内容会直接补进表单。'
+                          : '正在提取文字、图片并整理题目结构；完成后还会进行一轮 AI 校验。'}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </>
             ) : (
               <Alert

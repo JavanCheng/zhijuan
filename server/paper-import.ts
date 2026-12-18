@@ -5,13 +5,22 @@ import { z } from 'zod';
 import { ROOT } from './db.ts';
 import { HttpError } from './http.ts';
 import { parseExamWord, type ImportFile } from './import/docx.ts';
-import { extractAiPaperContent, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
+import { extractAiPaperContent, generateAiPaper, MAX_AI_TEXT, validateAiPaperResult } from './import/ai-paper.ts';
 import { resolveAiInputImages, type AiInputImage } from './import/ai-images.ts';
 import { externalizeHtmlImages, externalizeQuestionImages } from './media.ts';
 import { AI_PAPER_MAX_BYTES, AI_PAPER_MAX_FILES } from '../shared/ai.ts';
 import type { ImportResult } from '../shared/types.ts';
 
 const aiBodySchema = z.object({ text: z.string().min(1) });
+const aiValidateBodySchema = z.object({
+  text: z.string().trim().min(20).max(MAX_AI_TEXT),
+  result: z.object({
+    title: z.string().nullable().optional(),
+    sections: z.array(z.any()).max(30),
+    questions: z.array(z.any()).min(1).max(200),
+    notes: z.array(z.string()).optional(),
+  }).passthrough(),
+});
 
 /** 解析 Word 试卷文件（或模板示例），只返回预览，不落库。 */
 export async function parseWordPaperRequest(req: FastifyRequest): Promise<ImportResult & { filename: string }> {
@@ -55,7 +64,10 @@ export async function parseWordPaperRequest(req: FastifyRequest): Promise<Import
 }
 
 /** AI 试卷解析：只生成预览，不落库。 */
-export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number): Promise<ImportResult> {
+export async function parseAiPaperRequest(
+  req: FastifyRequest,
+  teacherId: number,
+): Promise<ImportResult & { sourceText: string }> {
   let text = '';
   let source = '文本内容';
   const images: AiInputImage[] = [];
@@ -114,5 +126,15 @@ export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number
     result.notes.push(parts.join('；'));
   }
   result.notes.push('AI 解析结果仅供参考，请逐题核对题干、答案与分值后再确认录入。');
+  return { ...result, sourceText: text };
+}
+
+/** 第二轮 AI 校验：对照原卷复核可编辑字段，补齐或修正遗漏内容；只返回预览，不写库。 */
+export async function validateAiPaperRequest(req: FastifyRequest, teacherId: number): Promise<ImportResult> {
+  const parsed = aiValidateBodySchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, '校验内容不完整或已过期，请重新解析试卷');
+  const current = parsed.data.result as unknown as ImportResult;
+  if (!current.questions.length) throw new HttpError(400, '没有可校验的题目，请重新解析试卷');
+  const { result } = await validateAiPaperResult(teacherId, parsed.data.text, current);
   return result;
 }

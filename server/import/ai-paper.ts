@@ -8,6 +8,7 @@ import { DEFAULT_SCORE, LANG_ALIASES, TYPE_ALIASES } from './type-map.ts';
 import { escapeHtml, sanitize, stripTags } from './html.ts';
 import { extractLegacyDocText } from './legacy-doc.ts';
 import { extractDocxForAi, type AiInputImage } from './ai-images.ts';
+import { optionImageUrlSchema } from '../question-content.ts';
 import type {
   AnswerSpec,
   CodeSpec,
@@ -85,6 +86,34 @@ const REPAIR_PROMPT = `上面的输出不是合法的约定 JSON。请只输出�
 - 所有键和字符串用双引号；
 - 不要尾逗号、注释或多余文本；
 - 保持题目内容不变，只修正 JSON 格式。`;
+
+const VALIDATION_PROMPT = `你是「智卷」在线测评系统的试卷录入复核员。请把“当前导入结果”与“原卷文本”逐项对照，找出第一轮解析可能遗漏或填错的内容，并输出修订后的完整 JSON。
+
+必须逐项核对：
+- 试卷标题、大题标题 / 分值 / 材料 html；
+- 每道题的题号顺序、题型、题干、分值、选项、答案、解析、代码配置和测试点；
+- 所有可编辑字段都不能漏看。原卷有而当前结果漏了的内容要补上；缺选项、缺答案、缺分值、缺测试点等明显问题要修正。
+
+约束：
+1. 不编造原卷没有的内容；原卷无法确认的保留原状。
+2. 不删除、不合并已有题目；若原卷有整题缺失，按原卷顺序插入。
+3. 原卷文本里的 [[IMG_n]] 是图片占位符，当前结果里已经恢复为 <img src="/api/media/..."> 和 options[].images。必须原样保留所有已有图片标签、图片地址与 options[].images；不要删除、移动或编造图片。
+4. 只输出一个 JSON 对象，不要 Markdown 代码围栏、不要解释。输入里的 answer 是 DTO 对象，但输出必须使用下面的原始录入格式（不要输出 kind 对象）。
+
+输出结构：
+{
+  "title": "标题",
+  "sections": [{ "title": "综合题1", "score": 27, "html": "..." }],
+  "questions": [
+    { "type": "single", "stemHtml": "...", "score": 2, "options": [{"key":"A","text":"..."}], "answer": "B", "explanationHtml": "...", "sectionIndex": 0 },
+    { "type": "multiple", "stemHtml": "...", "score": 3, "options": [{"key":"A","text":"..."}], "answer": ["A","D"], "sectionIndex": 0 },
+    { "type": "truefalse", "stemHtml": "...", "score": 2, "answer": true, "sectionIndex": 0 },
+    { "type": "fill", "stemHtml": "...", "score": 3, "blanks": [["答案1","可接受写法"]], "blankScores": [3], "manualBlanks": [false], "sectionIndex": 0 },
+    { "type": "short", "stemHtml": "...", "score": 4, "referenceAnswer": "...", "sectionIndex": 0 },
+    { "type": "code", "stemHtml": "...", "score": 8, "language": "python", "starterCode": "", "testCases": [{"stdin":"1","stdout":"1","score":8,"visible":true}], "sectionIndex": 0 }
+  ]
+}
+选项的 images 如存在原样保留。填空/选择题的 answer 不要对象，只按上面示例。`;
 
 const envelopeSchema = z.object({
   title: z.unknown().optional(),
@@ -185,9 +214,13 @@ function normalizeOptions(value: unknown): Option[] {
       key = (asText(record.key) || asText(record.label) || asText(record.option)).toUpperCase().slice(0, 1);
       text = asText(record.text) || asText(record.content) || asText(record.value);
     }
-    if (!/^[A-H]$/.test(key) || !text || seen.has(key)) continue;
+    const record = asRecord(item);
+    const images = Array.isArray(record.images)
+      ? [...new Set(record.images.filter((image): image is string => optionImageUrlSchema.safeParse(image).success))].slice(0, 8)
+      : [];
+    if (!/^[A-H]$/.test(key) || (!text && !images.length) || seen.has(key)) continue;
     seen.add(key);
-    options.push({ key, text: text.slice(0, 4000) });
+    options.push({ key, text: text.slice(0, 4000), ...(images.length ? { images } : {}) });
     if (options.length >= 26) break;
   }
   return options;
@@ -542,6 +575,173 @@ export async function generateAiPaper(teacherId: number, text: string): Promise<
       throw repairError;
     }
   }
+}
+
+function validationSnapshot(result: ImportResult) {
+  return {
+    title: result.title,
+    sections: result.sections.map((section) => ({
+      title: section.title,
+      score: section.score,
+      html: section.html,
+    })),
+    questions: result.questions.map((question) => ({
+      seq: question.seq,
+      type: question.type,
+      stemHtml: question.stemHtml,
+      score: question.score,
+      options: question.options,
+      answer: question.answer,
+      explanationHtml: question.explanationHtml,
+      codeSpec: question.codeSpec,
+      testCases: question.testCases,
+      sectionIndex: question.sectionIndex,
+    })),
+  };
+}
+
+function buildValidationMessages(sourceText: string, current: ImportResult): AiChatMessage[] {
+  return [
+    { role: 'system', content: VALIDATION_PROMPT },
+    {
+      role: 'user',
+      content: `原卷文本：\n<<<\n${sourceText}\n>>>\n\n当前导入结果：\n<<<\n${JSON.stringify(validationSnapshot(current))}\n>>>`,
+    },
+  ];
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function countResultImages(result: ImportResult): number {
+  let count = 0;
+  for (const section of result.sections) count += section.html.match(/<img\b/gi)?.length ?? 0;
+  for (const question of result.questions) {
+    count += question.stemHtml.match(/<img\b/gi)?.length ?? 0;
+    count += question.explanationHtml?.match(/<img\b/gi)?.length ?? 0;
+    for (const option of question.options) count += option.images?.length ?? 0;
+  }
+  return count;
+}
+
+/** 统计校验前后表单字段的变化；用于告诉教师这轮校验补到了什么。 */
+function countPaperChanges(before: ImportResult, after: ImportResult): number {
+  let changed = before.title === after.title ? 0 : 1;
+  const sectionFields: Array<keyof QuestionSection> = ['title', 'score', 'html'];
+  const sectionCount = Math.max(before.sections.length, after.sections.length);
+  for (let index = 0; index < sectionCount; index += 1) {
+    const left = before.sections[index];
+    const right = after.sections[index];
+    if (!left || !right) {
+      changed += 1;
+      continue;
+    }
+    for (const field of sectionFields) {
+      if (!sameJson(left[field], right[field])) changed += 1;
+    }
+  }
+  const questionFields: Array<keyof ParsedQuestion> = [
+    'type', 'stemHtml', 'score', 'options', 'answer', 'explanationHtml', 'codeSpec', 'testCases', 'sectionIndex',
+  ];
+  const questionCount = Math.max(before.questions.length, after.questions.length);
+  for (let index = 0; index < questionCount; index += 1) {
+    const left = before.questions[index];
+    const right = after.questions[index];
+    if (!left || !right) {
+      changed += 1;
+      continue;
+    }
+    for (const field of questionFields) {
+      if (!sameJson(left[field], right[field])) changed += 1;
+    }
+  }
+  return changed;
+}
+
+export interface AiPaperValidation {
+  result: ImportResult;
+  model: string;
+  latencyMs: number;
+  changed: number;
+}
+
+/**
+ * 第二轮对照校验：把原卷文本和首轮结果一起交给模型，返回补齐后的结果。
+ * 只在首轮解析完成后调用；结果仍然走 parseAiPaperResponse，不能信任模型直接返回的 DTO。
+ */
+export async function validateAiPaperResult(
+  teacherId: number,
+  sourceText: string,
+  current: ImportResult,
+): Promise<AiPaperValidation> {
+  let model = 'unknown';
+  try {
+    const config = resolveAiConfig(teacherId);
+    if (!config) throw new HttpError(400, '请先在「AI 设置」中配置模型服务，再使用 AI 录入');
+    model = config.model;
+  } catch (error) {
+    throw mapAiError(error);
+  }
+
+  const messages = buildValidationMessages(sourceText, current);
+  const started = Date.now();
+  const complete = async (nextMessages: AiChatMessage[]) => {
+    try {
+      return await callTeacherModel(teacherId, nextMessages, {
+        temperature: 0.1,
+        maxTokens: AI_MAX_TOKENS,
+        timeoutMs: AI_TIMEOUT_MS,
+        thinking: 'disabled',
+      });
+    } catch (error) {
+      throw mapAiError(error);
+    }
+  };
+
+  const first = await complete(messages);
+  let result: ImportResult;
+  try {
+    result = parseAiPaperResponse(first.text);
+  } catch (error) {
+    if (!(error instanceof AiPaperFormatError)) throw error;
+    console.warn(`[ai-validate] 首次输出无法解析，尝试修复：${error.message}`);
+    const repairMessages: AiChatMessage[] = [
+      ...messages,
+      { role: 'assistant', content: first.text.slice(0, 6000) },
+      { role: 'user', content: REPAIR_PROMPT },
+    ];
+    const second = await complete(repairMessages);
+    try {
+      result = parseAiPaperResponse(second.text);
+    } catch (repairError) {
+      if (repairError instanceof AiPaperFormatError) {
+        console.warn(`[ai-validate] 修复后仍无法解析：${repairError.message}`);
+        throw new HttpError(422, 'AI 校验返回的内容无法解析，请重试或换用更稳定的模型');
+      }
+      throw repairError;
+    }
+  }
+
+  if (result.counts.errors > current.counts.errors) {
+    throw new HttpError(422, 'AI 校验结果引入了新的题目错误，请重试或换用更稳定的模型');
+  }
+  if (countResultImages(result) < countResultImages(current)) {
+    throw new HttpError(422, 'AI 校验结果丢失了原卷图片，请重试或换用更稳定的模型');
+  }
+
+  const latencyMs = Date.now() - started;
+  const changed = countPaperChanges(current, result);
+  const keptNotes = (current.notes ?? []).filter((note) => !note.startsWith('AI 解析结果仅供参考'));
+  const validationNote = changed
+    ? `AI 校验完成：已对照原卷复核 ${result.questions.length} 道题，补齐或修正 ${changed} 个字段 · 用时 ${(latencyMs / 1000).toFixed(1)} 秒`
+    : `AI 校验完成：已对照原卷复核 ${result.questions.length} 道题，未发现需补充的内容 · 用时 ${(latencyMs / 1000).toFixed(1)} 秒`;
+  result.notes = [
+    ...keptNotes,
+    validationNote,
+    'AI 解析结果仅供参考，请逐题核对题干、答案与分值后再确认录入。',
+  ];
+  return { result, model, latencyMs, changed };
 }
 
 export interface AiPaperExtraction {

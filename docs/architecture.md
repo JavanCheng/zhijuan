@@ -281,6 +281,11 @@
   → parseAiPaperResponse：
        JSON 解析 → 题型/选项/答案/测试点校验 → HTML 清洗 → ImportResult
   → 回填 `[[IMG_n]]` 为 `/api/media/...`，写入 `data/media/`（EMF/WMF 先转白底 JPEG）
+  → 返回 ImportResult + sourceText（原卷文本只供前端把它交给第二轮校验）
+  → 前端提示「AI 正在校验导入结果…」，POST /teacher/papers/ai-validate（text + 当前 result）
+  → callTeacherModel(VALIDATION_PROMPT + 原卷文本 + 当前可编辑字段快照)
+       → 仍返回初解析的 raw schema；parseAiPaperResponse 再做类型/答案/分值/测试点/HTML 校验
+  → 对比校验前后字段，把遗漏直接补进同一份 ImportResult，附「AI 校验完成」说明
   → 前端复用录入预览（错误阻断、警告提示）
   → POST /teacher/papers / PUT /teacher/papers/:id/content（确认后保存到试卷库）
 ```
@@ -289,6 +294,8 @@
 
 - **预览不写库**：模型只产出 `ImportResult`；确认后在试卷库新增或编辑页统一保存，复用与 Word 录入相同的题目校验。
 - **输出视为不可信**：先尝试严格 JSON（允许 Markdown 围栏和首尾说明），再逐题校验题型、选项、答案范围、填空空位与测试点分值；题干/解析/材料统一过 `sanitize`，非法结构记 error 阻断确认。
+- **第二轮 AI 校验**：首轮解析只产生初稿；前端拿到 `sourceText` 后自动再调一次模型，把原卷文本与 `title / sections / questions` 的全部可编辑字段对照，补齐漏题、漏选项、漏答案、漏解析、漏分值或测试点。校验返回的仍是初解析的 raw schema（`answer` 为字母/数组/blanks，而不是 DTO），必须再走 `parseAiPaperResponse`；校验前后的字段变化会统计并写入 `notes`。如果校验结果引入新的 error 或比首轮少图片，服务端会拒绝这次结果并返回 422。校验成功前不打开预览，校验失败走统一错误提示，不回退到未经校验的初稿。
+- **校验可见**：AI 面板用真实请求阶段驱动过程文案：首轮请求期间显示「AI 正在解析原卷…」，拿到 `sourceText` 后、第二轮请求期间显示「AI 正在校验导入结果…」。过程区是 `role="status" aria-live="polite"`，请求完成后清除。
 - **图片占位，不把图片交给模型**：`.docx` 正文图片原位变成 `[[IMG_n]]` 占位符，由模型按位置写回题干、选项、解析或材料；服务端再把占位符换成站内媒体地址。EMF/WMF 流程图会转成白底 JPEG。模型只看到文字与占位符，不识别图片内容；`.doc` / `.txt` / `.md` 仍不提取图片，文本上限 24,000 字。
 - **多文件合并**：多份材料按选择顺序合并成同一份试卷，由模型按题号把参考答案匹配回题目；不会产出多份独立试卷。
 - **关闭 DeepSeek 思考**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认先输出思考内容；结构化调用显式关闭，否则思考过程可能耗尽 `max_tokens`，正文为空或 JSON 被截断。

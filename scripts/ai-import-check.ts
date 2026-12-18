@@ -43,6 +43,7 @@ const MOCK_PAPER = {
 let passed = 0;
 let failed = 0;
 let lastPrompt = '';
+let validationImagePaper: unknown = null;
 function check(name: string, ok: boolean, extra = '') {
   if (ok) {
     passed += 1;
@@ -67,21 +68,30 @@ const mock = http.createServer((req, res) => {
     const prompt = (payload.messages ?? []).map((message) => message.content ?? '').join('\n');
     lastPrompt = prompt;
     const repairing = prompt.includes('上面的输出不是合法的约定 JSON');
-    const mockPaper = prompt.includes('AI 图片导入自检卷')
-      ? {
-        ...MOCK_PAPER,
-        questions: [
-          {
-            ...MOCK_PAPER.questions[0],
-            stem: `${MOCK_PAPER.questions[0].stem} [[IMG_1]]`,
-            options: MOCK_PAPER.questions[0].options.map((option, index) => (
-              index === 0 ? { ...option, text: '[[IMG_2]]' } : option
-            )),
-          },
-          ...MOCK_PAPER.questions.slice(1),
-        ],
-      }
-      : MOCK_PAPER;
+    const validating = prompt.includes('试卷录入复核员');
+    const mockPaper = validating
+      ? validationImagePaper ?? {
+          ...MOCK_PAPER,
+          title: 'AI 校验修订卷',
+          questions: MOCK_PAPER.questions.map((question, index) => (
+            index === 0 ? { ...question, explanation: 'AI 校验补充的解析' } : question
+          )),
+        }
+      : prompt.includes('AI 图片导入自检卷')
+        ? {
+          ...MOCK_PAPER,
+          questions: [
+            {
+              ...MOCK_PAPER.questions[0],
+              stem: `${MOCK_PAPER.questions[0].stem} [[IMG_1]]`,
+              options: MOCK_PAPER.questions[0].options.map((option, index) => (
+                index === 0 ? { ...option, text: '[[IMG_2]]' } : option
+              )),
+            },
+            ...MOCK_PAPER.questions.slice(1),
+          ],
+        }
+        : MOCK_PAPER;
     const content = prompt.includes('触发坏响应') || (prompt.includes('触发修复成功') && !repairing)
       ? '抱歉，我无法按要求输出 JSON。'
       : JSON.stringify(mockPaper);
@@ -137,6 +147,7 @@ interface ImportPreview {
   questions: Array<{
     type: string;
     stemHtml: string;
+    explanationHtml?: string | null;
     options: Array<{ key: string; text: string; images?: string[] }>;
     answer: { kind: string; blanks?: string[][]; keys?: string[] };
     testCases: Array<{ expectedStdout: string }>;
@@ -145,6 +156,7 @@ interface ImportPreview {
   sections: Array<{ title: string }>;
   counts: { total: number; errors: number; warnings: number; totalScore: number };
   notes: string[];
+  sourceText?: string;
 }
 
 try {
@@ -171,6 +183,18 @@ try {
   check('代码题测试点被转换', preview.json.questions?.[5]?.testCases?.[0]?.expectedStdout === '1');
   check('预览统计无错误', preview.json.counts?.errors === 0 && preview.json.counts?.warnings === 0, JSON.stringify(preview.json.counts));
   check('笔记包含 AI 与核对提示', preview.json.notes?.some((note) => note.includes('AI 解析完成')) && preview.json.notes.some((note) => note.includes('仅供参考')));
+  check('解析响应携带供第二轮校验的原卷文本', String(preview.json.sourceText).includes('AI 自检试卷'));
+
+  const validation = await api<ImportPreview>('POST', '/teacher/papers/ai-validate', {
+    text: preview.json.sourceText,
+    result: preview.json,
+  });
+  check('第二轮 AI 校验补齐遗漏字段', validation.status === 200
+    && validation.json.title === 'AI 校验修订卷'
+    && String(validation.json.questions?.[0]?.explanationHtml).includes('AI 校验补充')
+    && validation.json.counts?.total === 6,
+  `status=${validation.status}`);
+  check('校验笔记说明修改数量与耗时', validation.json.notes?.some((note) => note.includes('AI 校验完成') && note.includes('补齐或修正') && note.includes('用时')));
 
   const before = await api<{ total: number }>('GET', '/teacher/papers');
   check('预览阶段不写库', before.json.total === 0);
@@ -179,7 +203,7 @@ try {
     title: 'AI 录入自检',
     description: 'AI 解析后保存',
     tags: ['ai'],
-    questions: preview.json.questions,
+    questions: validation.json.questions,
     sections: preview.json.sections,
   });
   check('确认后保存到试卷库', created.status === 200 && created.json.paper.questions.length === 6, `status=${created.status}`);
@@ -240,6 +264,32 @@ try {
   const imageResponse = imageUrl ? await fetch(`${BASE}${imageUrl}`) : null;
   check('恢复后的图片可通过媒体接口读取', imageResponse?.ok === true && imageResponse.headers.get('content-type') === 'image/png', `status=${imageResponse?.status}`);
 
+  const optionImageUrl = fromImages.json.questions?.[0]?.options?.[0]?.images?.[0] ?? '';
+  validationImagePaper = {
+    ...MOCK_PAPER,
+    questions: [
+      {
+        ...MOCK_PAPER.questions[0],
+        stem: `${MOCK_PAPER.questions[0].stem} <img src="${imageUrl}" alt="题目图片" />`,
+        options: MOCK_PAPER.questions[0].options.map((option, index) => (
+          index === 0 ? { ...option, text: '', images: [optionImageUrl] } : option
+        )),
+      },
+      ...MOCK_PAPER.questions.slice(1),
+    ],
+  };
+  const validatedImages = await api<ImportPreview>('POST', '/teacher/papers/ai-validate', {
+    text: fromImages.json.sourceText,
+    result: fromImages.json,
+  });
+  check(
+    '第二轮校验后题干与选项图片仍保留',
+    validatedImages.status === 200
+      && validatedImages.json.questions?.[0]?.stemHtml.includes(imageUrl)
+      && validatedImages.json.questions?.[0]?.options?.[0]?.images?.[0] === optionImageUrl,
+    `status=${validatedImages.status}`,
+  );
+
   const savedImagePaper = await api<{
     ok: boolean;
     paper: { questions: Array<{ stemHtml: string; options: Array<{ images?: string[] }> }> };
@@ -247,8 +297,8 @@ try {
     title: 'AI 图片保存自检',
     description: '',
     tags: [],
-    questions: fromImages.json.questions,
-    sections: fromImages.json.sections,
+    questions: validatedImages.json.questions,
+    sections: validatedImages.json.sections,
   });
   check(
     '保存试卷后题干与选项图片仍保留',

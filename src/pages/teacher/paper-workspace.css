@@ -123,6 +123,21 @@
 .question-import-drop .ant-upload-text { font-size: 13px !important; }
 .question-import-drop .ant-upload-hint { font-size: 11.5px !important; }
 
+.question-import-ai-progress {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.question-import-ai-progress > .ant-spin { flex: none; margin-top: 2px; }
+
 @media (max-width: 1080px) {
   .question-import-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

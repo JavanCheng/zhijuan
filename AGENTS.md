@@ -199,6 +199,7 @@ runtime/                内置 Python（gitignored，可选）
 - **AI 录入依赖教师配置**：没有配置模型时接口返回 400；接入新 AI 功能时用 `callTeacherModel`，不要绕过 AI 设置或读明文 Key。
 - **DeepSeek 思考模式**：官方 `deepseek-flash` / `deepseek-v4-pro` 默认先输出 `reasoning_content` 并占用 `max_tokens`；AI 试卷录入与主观题初评只读 `content`，要传 `thinking: 'disabled'`（仅官方 DeepSeek、仅这两个模型），否则可能空正文或截断 JSON。
 - **AI 输出不可直接信任**：AI 录入只生成预览，必须人工核对；改解析规则时补 `ai-import-check`，不要在路由里直接写库或跳过 `sanitize`。AI 初评同样只写教师端初评分，失败回退人工；改评分提示词或解析逻辑时补 `ai-grading-check`。
+- **AI 录入两段式**：`POST /teacher/papers/ai-import` 只出首轮结果和 `sourceText`，前端随后必须调用 `POST /teacher/papers/ai-validate`（`{ text, result }`），把校验后的结果交给预览；校验请求返回的仍是初解析 raw schema，必须重新走 `parseAiPaperResponse`，不要信任模型直接回传的 DTO。校验期间保留两段过程文案，校验失败不要回退显示初稿。
 - **`memoryLimitMb` 未生效**：执行器只限制时长与输出；不要把它当作安全边界。
 - **代码执行环境**：执行器已清洗环境变量，但仍与服务同用户且无网络隔离；新增运行时环境变量不要放进 runner 白名单，公网部署前仍需容器或系统级隔离。
 - **管理员密码**：右上角账户菜单支持修改管理员自己的密码；仍没有新增管理员入口。

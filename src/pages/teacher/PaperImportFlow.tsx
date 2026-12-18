@@ -7,6 +7,7 @@ import { QuestionImportPreview } from './QuestionImportPreview';
 
 const WORD_IMPORT_PATH = '/api/teacher/papers/import';
 const AI_IMPORT_PATH = '/api/teacher/papers/ai-import';
+const AI_VALIDATE_PATH = '/api/teacher/papers/ai-validate';
 
 /** 试卷库的解析预览流程：解析结果只进入本地编辑状态，保存由页面统一处理。 */
 export function PaperImportFlow({
@@ -60,6 +61,7 @@ export function PaperImportFlow({
       <QuestionImportPanel
         importPath={WORD_IMPORT_PATH}
         aiImportPath={AI_IMPORT_PATH}
+        aiValidatePath={AI_VALIDATE_PATH}
         hasQuestions={hasQuestions}
         aiConfig={aiConfig}
         aiConfigLoaded={aiConfigLoaded}
