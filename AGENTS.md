@@ -188,7 +188,7 @@ runtime/                内置 Python（gitignored，可选）
 - **先构建再跑 UI 脚本**：`server/index.ts` 只托管 `dist/`；除 `ui-design-check.mjs`（走 Vite）外，浏览器脚本都需要先 `pnpm build`。未构建时访问 8787 会看到「前端尚未构建」。
 - **开发模式代理**：`pnpm dev` 的 Vite 只代理 `/api` 到 8787；直接开 5173 才是开发入口。
 - **`data/` 是运行时真相**：删除 `data/` 等于清库；`data/.secret` 丢失会导致已保存的 AI Key 无法解密。
-- **上传上限**：请求体 55MB、multipart 单文件 50MB / 2 个文件；AI 试卷 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB。改上限时同步路由与文档。
+- **上传上限**：请求体 55MB、multipart 单文件 50MB / 最多 6 个文件；AI 试卷最多 6 份、合计 50MB，标准试卷与资源 20MB，名册 10MB、图片 10MB。改上限时同步路由与文档。
 - **考试状态机**：`draft ↔ published → closed`；draft 可改考试信息，题目内容统一在试卷库维护；`published` 且没有任何 submission 时可撤回为 draft，撤回清空 `exam_audiences` / `exam_participants`；只有 closed 且全部答卷定稿才能发成绩；已发布考试不能再改发布范围。
 - **删除考试**：任意状态都可删，级联清理题目、测试点、应考名单、答卷、答案与 `grading_tasks`；`paper_usages` 随考试删除，但 `papers` / `paper_versions` 保留。
 - **试卷录入**：产品入口是试卷库的「新增试卷」；Word / AI 解析只进入预览，确认后保存到试卷库。考试端的旧解析、题目编辑接口仅用于兼容脚本，不要再接回考试页。

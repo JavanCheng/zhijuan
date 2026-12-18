@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, App as AntApp, Button, Spin, Upload } from 'antd';
 import type { UploadProps } from 'antd';
 import {
@@ -13,7 +13,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import type { ImportResult } from '../../../shared/types';
-import type { AiConfigPublic } from '../../../shared/ai';
+import { AI_PAPER_MAX_BYTES, AI_PAPER_MAX_FILES, type AiConfigPublic } from '../../../shared/ai';
 import { api, post } from '../../api';
 import { Pill } from '../../ui';
 
@@ -32,7 +32,7 @@ function SelectedFile({ file, onRemove }: { file: File; onRemove: () => void }) 
 const MODES: Array<{ value: ImportMode; title: string; description: string; icon: ReactNode; recommended?: boolean }> = [
   { value: 'standard', title: '标准试卷', description: '题目和答案在同一份 Word', icon: <FileWordOutlined /> },
   { value: 'split', title: '题目、答案分开', description: '两份 Word，分别上传', icon: <CopyOutlined /> },
-  { value: 'ai', title: 'AI 智能录入', description: '上传文件，AI 自动整理', icon: <RobotOutlined />, recommended: true },
+  { value: 'ai', title: 'AI 智能录入', description: '可传多份，AI 自动整理', icon: <RobotOutlined />, recommended: true },
 ];
 
 export function QuestionImportPanel({
@@ -60,14 +60,16 @@ export function QuestionImportPanel({
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [files, setFiles] = useState<Partial<Record<'paper' | 'answer', File>>>({});
   const [importing, setImporting] = useState(false);
-  const [aiFile, setAiFile] = useState<File | null>(null);
+  const [aiFiles, setAiFiles] = useState<File[]>([]);
+  const aiFilesRef = useRef<File[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
   useEffect(() => {
     setMode(null);
     setFiles({});
-    setAiFile(null);
+    aiFilesRef.current = [];
+    setAiFiles([]);
     setAiError('');
   }, [resetKey]);
 
@@ -118,11 +120,21 @@ export function QuestionImportPanel({
     }
   }
 
+  function setAiFileList(next: File[]) {
+    aiFilesRef.current = next;
+    setAiFiles(next);
+  }
+
+  function removeAiFile(index: number) {
+    setAiFileList(aiFilesRef.current.filter((_, itemIndex) => itemIndex !== index));
+    setAiError('');
+  }
+
   function aiUploadProps(): UploadProps {
     return {
       accept: '.doc,.docx,.txt,.md',
-      maxCount: 1,
-      fileList: aiFile ? [{ uid: 'ai-paper', name: aiFile.name, status: 'done' }] : [],
+      multiple: true,
+      fileList: aiFiles.map((file, index) => ({ uid: `ai-paper-${index}`, name: file.name, status: 'done' })),
       showUploadList: false,
       disabled: aiLoading,
       beforeUpload: (next) => {
@@ -130,15 +142,27 @@ export function QuestionImportPanel({
           void message.warning('AI 录入支持 .doc、.docx、.txt、.md');
           return Upload.LIST_IGNORE;
         }
-        if (next.size > 50 * 1024 * 1024) {
-          void message.warning('文件不能超过 50MB');
+        if (next.size > AI_PAPER_MAX_BYTES) {
+          void message.warning('单份文件不能超过 50MB');
           return Upload.LIST_IGNORE;
         }
-        setAiFile(next);
+        const current = aiFilesRef.current;
+        if (current.some((file) => file.name === next.name && file.size === next.size && file.lastModified === next.lastModified)) {
+          void message.info('该文件已添加');
+          return Upload.LIST_IGNORE;
+        }
+        if (current.length >= AI_PAPER_MAX_FILES) {
+          void message.warning(`一次最多上传 ${AI_PAPER_MAX_FILES} 份文件`);
+          return Upload.LIST_IGNORE;
+        }
+        if (next.size + current.reduce((total, file) => total + file.size, 0) > AI_PAPER_MAX_BYTES) {
+          void message.warning('上传文件合计不能超过 50MB');
+          return Upload.LIST_IGNORE;
+        }
+        setAiFileList([...current, next]);
         setAiError('');
         return false;
       },
-      onRemove: () => setAiFile(null),
     };
   }
 
@@ -148,7 +172,7 @@ export function QuestionImportPanel({
       void message.warning('请先在「AI 设置」中配置模型服务');
       return;
     }
-    if (!aiFile) {
+    if (!aiFilesRef.current.length) {
       void message.warning('请上传试卷文件');
       return;
     }
@@ -156,7 +180,7 @@ export function QuestionImportPanel({
     setAiError('');
     try {
       const form = new FormData();
-      form.append('file', aiFile);
+      for (const file of aiFilesRef.current) form.append('file', file);
       onPreview(await api<ImportResult>(aiImportPath, { method: 'POST', body: form }));
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
@@ -272,10 +296,16 @@ export function QuestionImportPanel({
                 <div className="question-import-drop-item mt-3">
                   <Upload.Dragger {...aiUploadProps()} className="question-import-drop" style={{ background: 'var(--ui-surface-subtle)' }}>
                     <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                    <p className="ant-upload-text">拖入试卷文件，或点击选择</p>
-                    <p className="ant-upload-hint">不限排版 · .doc / .docx / .txt / .md · 单文件 ≤ 50MB</p>
+                    <p className="ant-upload-text">拖入试卷 / 答案文件，或点击选择</p>
+                    <p className="ant-upload-hint">题目与答案可一起选 · .doc / .docx / .txt / .md · 最多 {AI_PAPER_MAX_FILES} 份，合计 ≤ 50MB</p>
                   </Upload.Dragger>
-                  {aiFile ? <SelectedFile file={aiFile} onRemove={() => setAiFile(null)} /> : null}
+                  {aiFiles.map((file, index) => (
+                    <SelectedFile
+                      key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+                      file={file}
+                      onRemove={() => removeAiFile(index)}
+                    />
+                  ))}
                 </div>
                 {aiError ? <Alert className="mt-3" type="error" showIcon title={aiError} /> : null}
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -283,7 +313,7 @@ export function QuestionImportPanel({
                     type="primary"
                     icon={<ThunderboltOutlined />}
                     loading={aiLoading}
-                    disabled={!aiFile}
+                    disabled={!aiFiles.length}
                     onClick={() => void runAiImport()}
                   >
                     AI 解析并预览

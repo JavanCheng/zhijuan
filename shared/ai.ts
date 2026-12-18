@@ -43,6 +43,10 @@ export const AI_PROTOCOLS: AiProtocolMeta[] = [
 
 export const AI_PROTOCOL_IDS = AI_PROTOCOLS.map((protocol) => protocol.id) as [AiProtocol, ...AiProtocol[]];
 
+/** AI 试卷录入一次最多可选择的文件和合计字节数；前端校验与后端限制共用同一口径。 */
+export const AI_PAPER_MAX_FILES = 6;
+export const AI_PAPER_MAX_BYTES = 50 * 1024 * 1024;
+
 export function aiProtocolMeta(protocol: AiProtocol): AiProtocolMeta {
   return AI_PROTOCOLS.find((item) => item.id === protocol) ?? AI_PROTOCOLS[0];
 }

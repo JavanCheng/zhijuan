@@ -7,6 +7,7 @@ import { HttpError } from './http.ts';
 import { parseExamWord, type ImportFile } from './import/docx.ts';
 import { extractAiPaperText, generateAiPaper, MAX_AI_TEXT } from './import/ai-paper.ts';
 import { externalizeHtmlImages, externalizeQuestionImages } from './media.ts';
+import { AI_PAPER_MAX_BYTES, AI_PAPER_MAX_FILES } from '../shared/ai.ts';
 import type { ImportResult } from '../shared/types.ts';
 
 const aiBodySchema = z.object({ text: z.string().min(1) });
@@ -58,14 +59,30 @@ export async function parseAiPaperRequest(req: FastifyRequest, teacherId: number
   let source = '文本内容';
 
   if (req.isMultipart()) {
-    const part = await req.file();
-    if (!part) throw new HttpError(400, '请上传试卷文件');
-    if (!part.filename) throw new HttpError(400, '文件名不能为空');
-    const buffer = await part.toBuffer();
-    if (!buffer.length) throw new HttpError(400, '文件为空');
-    if (buffer.length > 50 * 1024 * 1024) throw new HttpError(413, '文件不能超过 50MB');
-    source = part.filename;
-    text = await extractAiPaperText(buffer, part.filename);
+    const uploads: Array<{ filename: string; buffer: Buffer }> = [];
+    let totalBytes = 0;
+    for await (const part of req.files()) {
+      if (uploads.length >= AI_PAPER_MAX_FILES) {
+        throw new HttpError(400, `AI 录入一次最多上传 ${AI_PAPER_MAX_FILES} 份文件`);
+      }
+      const filename = part.filename?.trim() ?? '';
+      if (!filename) throw new HttpError(400, '文件名不能为空');
+      const buffer = await part.toBuffer();
+      if (!buffer.length) throw new HttpError(400, `文件为空：${filename}`);
+      totalBytes += buffer.length;
+      if (totalBytes > AI_PAPER_MAX_BYTES) throw new HttpError(413, '上传文件合计不能超过 50MB');
+      uploads.push({ filename, buffer });
+    }
+    if (!uploads.length) throw new HttpError(400, '请上传试卷文件');
+
+    const texts: Array<{ filename: string; text: string }> = [];
+    for (const upload of uploads) {
+      texts.push({ filename: upload.filename, text: await extractAiPaperText(upload.buffer, upload.filename) });
+    }
+    source = texts.map((item) => item.filename).join(' + ');
+    text = texts.length === 1
+      ? texts[0].text
+      : texts.map((item, index) => `=== 文件 ${index + 1}：${item.filename} ===\n${item.text}`).join('\n\n');
   } else {
     const parsed = aiBodySchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, '请提供试卷文本');

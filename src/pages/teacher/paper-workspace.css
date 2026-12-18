@@ -291,7 +291,7 @@
 }
 
 .question-entry-card .ant-card-head-title { font-size: 14px; }
-.question-entry-card .ant-card-body { padding: 4px 22px 22px; }
+.question-entry-card .ant-card-body { padding: 16px 22px 22px; }
 
 .question-list-card .ant-card-head {
   min-height: 64px;

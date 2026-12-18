@@ -12,6 +12,7 @@ import { DATA_DIR, ROOT, get, seed } from './db.ts';
 import { cookieSecret } from './auth.ts';
 import { HttpError } from './http.ts';
 import { authRoutes } from './routes/auth.ts';
+import { AI_PAPER_MAX_BYTES, AI_PAPER_MAX_FILES } from '../shared/ai.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { teacherRoutes } from './routes/teacher.ts';
 import { studentRoutes } from './routes/student.ts';
@@ -46,7 +47,7 @@ const app = Fastify({
 });
 
 await app.register(cookie, { secret: cookieSecret() });
-await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 2 } });
+await app.register(multipart, { limits: { fileSize: AI_PAPER_MAX_BYTES, files: AI_PAPER_MAX_FILES } });
 // 登录接口按 IP 限流；业务接口仍由各自的路由守卫保护。
 await app.register(rateLimit, {
   global: false,

@@ -42,6 +42,7 @@ const MOCK_PAPER = {
 
 let passed = 0;
 let failed = 0;
+let lastPrompt = '';
 function check(name: string, ok: boolean, extra = '') {
   if (ok) {
     passed += 1;
@@ -64,6 +65,7 @@ const mock = http.createServer((req, res) => {
     let payload: { messages?: Array<{ content?: string }> } = {};
     try { payload = JSON.parse(body); } catch { /* ignore */ }
     const prompt = (payload.messages ?? []).map((message) => message.content ?? '').join('\n');
+    lastPrompt = prompt;
     const repairing = prompt.includes('上面的输出不是合法的约定 JSON');
     const content = prompt.includes('触发坏响应') || (prompt.includes('触发修复成功') && !repairing)
       ? '抱歉，我无法按要求输出 JSON。'
@@ -176,6 +178,22 @@ try {
       && fromLegacyDoc.json.counts?.total === 6
       && fromLegacyDoc.json.notes?.some((note) => note.includes('旧版试卷.doc')),
     `status=${fromLegacyDoc.status}`,
+  );
+
+  const multiForm = new FormData();
+  multiForm.append('file', new Blob([docx], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), '试卷.docx');
+  multiForm.append('file', new Blob([doc], { type: 'application/msword' }), '旧版试卷.doc');
+  const fromMultiple = await api<ImportPreview>('POST', '/teacher/papers/ai-import', multiForm);
+  check(
+    '一次上传题目与答案两份文件合并解析',
+    fromMultiple.status === 200
+      && fromMultiple.json.counts?.total === 6
+      && fromMultiple.json.notes?.some((note) => note.includes('试卷.docx + 旧版试卷.doc'))
+      && lastPrompt.includes('文件 1：试卷.docx')
+      && lastPrompt.includes('文件 2：旧版试卷.doc')
+      && lastPrompt.includes('信息科技基础测评')
+      && lastPrompt.includes('旧版 Word 导入自检卷'),
+    `status=${fromMultiple.status}`,
   );
 
   const repaired = await api<ImportPreview>('POST', '/teacher/papers/ai-import', { text: '触发修复成功：第一次返回坏 JSON，第二次要求修正，至少二十个字。' });
